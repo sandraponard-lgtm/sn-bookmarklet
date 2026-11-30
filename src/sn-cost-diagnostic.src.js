@@ -423,7 +423,7 @@
     body.appendChild(h('p', { cls: 'sm', text: 'Diagnostic ' + res.ver + ' · ' + res.nLines + ' lignes de dépense lues · ' + new Date(res.ts).toLocaleString('fr-FR') + ' · lecture seule.' }));
   }
 
-  var CSS = '#' + ID + '{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;font:13px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:#111827}' +
+  var CSS = '#' + ID + '{position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;font:13px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:#111827}' +
     '#' + ID + ' .snd-box{background:#fff;margin:24px;max-width:1180px;width:100%;max-height:calc(100vh - 48px);overflow:auto;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.35)}' +
     '#' + ID + ' .snd-hd{position:sticky;top:0;background:#fff;border-bottom:1px solid #E5E7EB;padding:10px 16px;display:flex;gap:10px;align-items:center;z-index:1}' +
     '#' + ID + ' .snd-hd b{font-size:15px;flex:1}#' + ID + ' .snd-bd{padding:8px 16px 16px}' +
