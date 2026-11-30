@@ -243,3 +243,26 @@ test('work_cost : repli sur le montant natif de work_cost quand actual_cost_proj
   assert.strictEqual(r.wc.P.amt, 3000); assert.strictEqual(r.wc.P.via, 'work_cost');
   assert.strictEqual(r.mode.mode, 'separe');
 });
+
+test('constat : work_cost et actual_cost_project_currency désynchronisés (cas PRJ0010364 : 60 vs 10)', async () => {
+  const n = { P: { sys_id: 'P', number: 'PRJ_P', isProject: true, isRoot: true } };
+  const res = await D.analyze(n, makeIO({
+    sys_properties: [],
+    pm_project: [{ sys_id: f('P'), actual_cost_project_currency: wcField('10'), work_cost: wcField('60') }],
+    fm_expense_line: [line({ id: 'a', src: 'P', amt: 50, base: 'o' }), line({ id: 'b', src: 'P', amt: -50, base: 'o' }), line({ id: 'c', src: 'P', amt: 10 })]
+  }));
+  assert.strictEqual(res.stats.P.sumAt, 10);
+  assert.strictEqual(res.wc.P.amt, 10); assert.strictEqual(res.wc.P.wcField, 60);
+  assert.strictEqual(res.alerts.length, 1);
+  assert.deepStrictEqual([res.alerts[0].real, res.alerts[0].wcField], [10, 60]);
+  assert.strictEqual(res.stats.P.nNeg, 1);
+});
+
+test('constat : pas d\'alerte quand les deux champs concordent ou que les devises diffèrent', async () => {
+  const n = { P: { sys_id: 'P', number: 'PRJ_P', isProject: true, isRoot: true } };
+  const base = { sys_properties: [], fm_expense_line: [line({ id: 'a', src: 'P', amt: 10 })] };
+  const ok = await D.analyze(n, makeIO({ ...base, pm_project: [{ sys_id: f('P'), actual_cost_project_currency: wcField('10'), work_cost: wcField('10') }] }));
+  assert.strictEqual(ok.alerts.length, 0);
+  const dev = await D.analyze(n, makeIO({ ...base, pm_project: [{ sys_id: f('P'), actual_cost_project_currency: wcField('10', 'USD'), work_cost: wcField('99', 'EUR') }] }));
+  assert.strictEqual(dev.alerts.length, 0);
+});
