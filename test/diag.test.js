@@ -213,3 +213,23 @@ test('périmètre : ancêtres exclus, tâches rattachées à leur projet', () =>
   assert.strictEqual(sc.ownerOf.T11, 'P'); assert.strictEqual(sc.ownerOf.TS1, 'S');
   assert.ok(!sc.ids.includes('A'));
 });
+
+test('périodes fiscales : jour calendaire correct quel que soit le fuseau de la période', () => {
+  assert.strictEqual(D.periodDay('2026-11-01 00:00:00', 12), '2026-11-01');
+  assert.strictEqual(D.periodDay('2026-11-30 23:59:59', -12), '2026-11-30');
+  assert.strictEqual(D.periodDay('2020-12-01 04:59:59', -12), '2020-11-30');   // période créée en UTC-5
+  assert.strictEqual(D.periodDay('2020-11-01 05:00:00', 12), '2020-11-01');
+  assert.strictEqual(D.periodDay('', 12), '');
+});
+
+test('périodes fiscales : readPeriods via analyze lit start/end et renseigne la colonne Dépenses', async () => {
+  const n = { P: { sys_id: 'P', number: 'PRJ_P', isProject: true, isRoot: true }, T: { sys_id: 'T', number: 'T', parent: 'P' } };
+  const res = await D.analyze(n, makeIO({
+    sys_properties: [], pm_project: [{ sys_id: f('P'), actual_cost_project_currency: wcField('100') }],
+    fm_expense_line: [line({ id: 'a', src: 'T', amt: 100, date: '2026-11-10' })],
+    cost_plan_breakdown: [{ breakdown_type: f('requirement'), cost_plan: f('CP1'), task: f('P'), fiscal_period: f('M11', 'FY26: M11'), expense_type: f('opex'), cost_project_currency: f(100), actual_cost_project_currency: f(100) }],
+    fiscal_period: [{ sys_id: f('M11'), start: f('2026-11-01 00:00:00'), end: f('2026-11-30 23:59:59') }]
+  }));
+  assert.strictEqual(res.hasPeriods, true);
+  assert.strictEqual(res.groups[0].exp, 100);
+});

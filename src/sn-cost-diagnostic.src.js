@@ -236,6 +236,15 @@
     return { plans: plans, bds: bds, partial: partial };
   }
 
+  /* Jour calendaire d'un datetime de période fiscale (« AAAA-MM-JJ hh:mm:ss », fuseau variable selon la période :
+   * ex. fin 2026-11-30 23:59:59 ou 2020-12-01 04:59:59 pour le même mois). Décalage de ±12 h pour retomber sur le bon jour. */
+  function periodDay(s, shiftH) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(s || ''));
+    if (!m) return '';
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) + shiftH * 3600000);
+    return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+  }
+
   async function readPeriods(io, bds) {
     var ids = {};
     bds.forEach(function (r) { var p = String(val(r.fiscal_period)); if (p) ids[p] = 1; });
@@ -243,8 +252,11 @@
     if (!list.length) return out;
     try {
       for (var c of chunks(list, CHUNK)) {
-        var r = await io.rows('/api/now/table/fiscal_period?sysparm_query=' + enc('sys_idIN' + c.join(',')) + '&sysparm_fields=sys_id,start_date,end_date');
-        r.rows.forEach(function (x) { out[String(val(x.sys_id))] = { start: String(val(x.start_date)).slice(0, 10), end: String(val(x.end_date)).slice(0, 10) }; });
+        var r = await io.rows('/api/now/table/fiscal_period?sysparm_query=' + enc('sys_idIN' + c.join(',')) + '&sysparm_fields=sys_id,start,end&sysparm_display_value=all');
+        r.rows.forEach(function (x) {
+          var a = periodDay(val(x.start), 12), b = periodDay(val(x.end), -12);
+          if (a && b) out[String(val(x.sys_id))] = { start: a, end: b };
+        });
       }
     } catch (e) { return {}; }
     return out;
@@ -292,7 +304,7 @@
   }
 
   var API = { buildScope: buildScope, normLine: normLine, classify: classify, projectStats: projectStats, detectMode: detectMode,
-    propHint: propHint, groupBreakdowns: groupBreakdowns, expenseInPeriod: expenseInPeriod, analyze: analyze, cur2: cur2, VER: VER };
+    propHint: propHint, groupBreakdowns: groupBreakdowns, expenseInPeriod: expenseInPeriod, periodDay: periodDay, analyze: analyze, cur2: cur2, VER: VER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   if (typeof document === 'undefined') return;
 
