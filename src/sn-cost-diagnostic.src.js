@@ -367,7 +367,7 @@
       h('tbody', null, body.map(function (r) {
         return h('tr', r.cls ? { cls: r.cls } : null, r.cells.map(function (c, i) {
           var isNum = typeof c === 'number', td = h('td', { text: isNum ? fm(c) : (c == null ? '—' : String(c)) });
-          if (isNum || (strCols && strCols.indexOf(i) >= 0)) td.className = 'n';
+          if (isNum || c == null || (strCols && strCols.indexOf(i) >= 0)) td.className = 'n';
           return td;
         }));
       }))
