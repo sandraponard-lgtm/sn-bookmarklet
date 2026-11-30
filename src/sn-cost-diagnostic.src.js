@@ -204,10 +204,12 @@
   async function readWorkCosts(io, ids) {
     var out = {};
     for (var c of chunks(ids, CHUNK)) {
-      var r = await io.rows('/api/now/table/pm_project?sysparm_query=' + enc('sys_idIN' + c.join(',') + '^ORDERBYsys_id') + '&sysparm_fields=sys_id,number,actual_cost_project_currency,project_currency&sysparm_display_value=all');
+      var r = await io.rows('/api/now/table/pm_project?sysparm_query=' + enc('sys_idIN' + c.join(',') + '^ORDERBYsys_id') + '&sysparm_fields=sys_id,number,actual_cost_project_currency,work_cost,project_currency&sysparm_display_value=all');
       r.rows.forEach(function (x) {
-        var a = cur2(x.actual_cost_project_currency);
-        out[String(val(x.sys_id))] = { number: String(val(x.number)), amt: a ? a.amt : null, cur: a ? a.cur : String(val(x.project_currency)) };
+        /* devise projet d'abord ; repli sur work_cost (montant natif « DEV;montant », pas la valeur convertie) quand le champ currency2 est vide */
+        var a = cur2(x.actual_cost_project_currency), via = 'actual_cost_project_currency';
+        if (!a) { a = cur2(x.work_cost); via = 'work_cost'; }
+        out[String(val(x.sys_id))] = { number: String(val(x.number)), amt: a ? a.amt : null, cur: a ? a.cur : String(val(x.project_currency)), via: a ? via : '' };
       });
     }
     return out;

@@ -233,3 +233,13 @@ test('périodes fiscales : readPeriods via analyze lit start/end et renseigne la
   assert.strictEqual(res.hasPeriods, true);
   assert.strictEqual(res.groups[0].exp, 100);
 });
+
+test('work_cost : repli sur le montant natif de work_cost quand actual_cost_project_currency est vide', async () => {
+  const n = nodes();
+  const d = subScenario('separe');
+  const empty = { value: '', display_value: '' };
+  d.pm_project = [{ sys_id: f('P'), actual_cost_project_currency: empty, work_cost: wcField('3000') }, { sys_id: f('S'), actual_cost_project_currency: empty, work_cost: wcField('2000') }];
+  const r = await D.analyze(n, makeIO(d));
+  assert.strictEqual(r.wc.P.amt, 3000); assert.strictEqual(r.wc.P.via, 'work_cost');
+  assert.strictEqual(r.mode.mode, 'separe');
+});
