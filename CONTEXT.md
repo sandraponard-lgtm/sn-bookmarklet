@@ -164,7 +164,11 @@ Script de diagnostic à lancer dans la console :
 - **Purge jsDelivr** : `https://purge.jsdelivr.net/gh/sandraponard-lgtm/sn-bookmarklet@main/sn-user-resources.js` (ou épingler un commit : `@<sha>`).
 - Versions propres à ce fichier (`vAAAA-MM-JJ.N`, affichée dans l'en-tête).
 
-## Version courante : v2026-11-27.8 (réel hors projet non compté)
+## Version courante : v2026-11-30.1 (time cards sans projet = hors projet, plus d'écart)
+- v2026-11-30.1 : une time card **sans projet ni tâche** (absence, temps hors projet) n'est plus comparée au réel : Base « hors projet (absence…) », Réel alloc. / Lignes / Écart « — » (tableau des semaines et détail quotidien). Le mode « utilisateur (semaine) » est supprimé : il additionnait les heures d'absence aux cartes projet et les comparait à un réel qui ne les contient pas (faux Écart de +8 h pour 8 h d'absence), et n'avait plus de sens depuis que le réel sans projet n'est plus compté (v2026-11-27.8). Les cartes projet restent comparées au réel de leur tâche ou de leur projet.
+- Constat (instance cliente, capture de Sandra) : chaque semaine en écart de +8 h contenait une time card Approved sans projet/tâche de 8 h (absence) ; réel alloc. 32 h = 40 h − 8 h d'absence.
+
+## v2026-11-27.8 (réel hors projet non compté)
 - v2026-11-27.8 : le réel (`actual_hours`) et les coûts réels (`actual_cost`) des lignes `resource_allocation_daily` **sans projet** (`top_task` vide) ne sont plus comptés nulle part (vue d'ensemble, allocations, assignations, time cards, agrégats, fiabilité, détail quotidien) ; l'alloué reste complet. Décision de Sandra : critère « sans projet uniquement » (pas le type KTLO), périmètre « partout ». Implémentation : `aggRAD()` lance deux stats (`top_taskISNOTEMPTY` / `top_taskISEMPTY`, réel remis à 0 pour la seconde), fusionne par clé de groupe et expose le réel exclu dans `list.hp` (affiché en information dans la carte Alertes, avec lien vers la liste classique) ; les requêtes « réel seul » filtrent `top_taskISNOTEMPTY`. Coût : deux requêtes au lieu d'une pour chaque stats de RAD.
 - Détail quotidien des allocations : le réel d'une ligne sans projet est affiché 0 avec la mention « hors projet : réel non compté ». La ligne « Sans allocation » ne porte plus « réel hors planification » si son réel (hors projet exclu) est nul.
 - Motivation : les agrégats (`project_actual`) ne portent que le réel de projet ; le réel sans projet créait un faux Écart réel (ex. −22 j sur un mois).

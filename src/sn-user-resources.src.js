@@ -2,7 +2,7 @@
  * Source lisible ; le fichier servi est sn-user-resources.js (minifié : npm run build ou voir CONTEXT.md). */
 (function () {
   'use strict';
-  var VER = 'v2026-11-27.8';
+  var VER = 'v2026-11-30.1';
   var ID = 'snus-overlay', CSSID = 'snus-style', LS = 'snus.v1';
   var old = document.getElementById(ID);
   if (old) { old._close && old._close(); return; }
@@ -517,26 +517,25 @@
   }
   function drawTC(box, d) {
     function approvedSt(st) { return st === 'Approved' || st === 'Processed'; }
-    var apprWeek = {}; d.tc.forEach(function (x) { if (approvedSt(sv(x.state))) { var w = sv(x.week_starts_on); apprWeek[w] = (apprWeek[w] || 0) + num(sv(x.total)); } });
     function radFor(mode, key, w0) {
       var lo = w0, hi = ymd(addD(pd(w0), 6)), h1 = 0, n = 0;
       d.rad.forEach(function (x) {
         if (x.g.date < lo || x.g.date > hi) return;
-        if (mode === 'user' || (mode === 'top' ? x.g.top_task : x.g.task) === key) { h1 += x.sum.actual_hours; n += x.count; }
+        if ((mode === 'top' ? x.g.top_task : x.g.task) === key) { h1 += x.sum.actual_hours; n += x.count; }
       });
       return { h: h1, n: n };
     }
     var CI = {};
     var R = d.tc.map(function (x) {
       var w0 = sv(x.week_starts_on), st = sv(x.state), tot = num(sv(x.total)), tk = sv(x.task), tp = sv(x.top_task), approved = approvedSt(st);
-      var mode = !tk && !tp ? 'user' : (!tk || tk === tp) ? 'top' : 'task', key = mode === 'top' ? tp : tk, rf = radFor(mode, key, w0);
-      var base = mode === 'user' ? 'utilisateur (semaine)' : mode === 'top' ? 'projet' : 'tâche';
-      var cmp = mode === 'user' ? (apprWeek[w0] || 0) : tot, diff = approved ? cmp - rf.h : null, ts = sv(x.time_sheet);
+      var mode = !tk && !tp ? 'none' : (!tk || tk === tp) ? 'top' : 'task', key = mode === 'top' ? tp : tk, rf = mode === 'none' ? null : radFor(mode, key, w0);
+      var base = mode === 'none' ? 'hors projet (absence…)' : mode === 'top' ? 'projet' : 'tâche';
+      var diff = approved && rf ? tot - rf.h : null, ts = sv(x.time_sheet);
       var q = 'user=' + d.uid + '^date>=' + w0 + '^date<=' + ymd(addD(pd(w0), 6)) + '^actual_hours>0' + (mode === 'top' ? '^top_task=' + tp : mode === 'task' ? '^task=' + tk : '');
       var days = DAYS.map(function (k) { var v = num(sv(x[k])); return C(v ? fN(v) : '', { n: v ? v : null }); });
       var c = [C(frDate(w0), { d: w0 }), C(dv(x.top_task) || '—', tp ? { href: '/pm_project.do?sys_id=' + tp } : null), C(dv(x.task) || '—', tk && tk !== tp ? { href: '/pm_project_task.do?sys_id=' + tk } : null)].concat(days,
         [C(fN(tot), { n: tot }), C(st, { cls: 'st st-' + (STC[st] || 'pend') }), C(dv(x.time_sheet) || '—', ts ? { href: '/time_sheet.do?sys_id=' + ts } : null), C(sv(x.approved_on) ? frDate(sv(x.approved_on).slice(0, 10)) + sv(x.approved_on).slice(10, 16) : '—', { d: sv(x.approved_on) }),
-          C(fN(rf.h), { n: rf.h, href: listLink('resource_allocation_daily', q) }), C(String(rf.n), { n: rf.n }), C(base),
+          rf ? C(fN(rf.h), { n: rf.h, href: listLink('resource_allocation_daily', q) }) : C('—'), rf ? C(String(rf.n), { n: rf.n }) : C('—'), C(base),
           diff == null ? C('—') : Math.abs(diff) < 0.01 ? C('✓', { cls: 'good', n: 0 }) : C((diff > 0 ? '+' : '') + fN(diff), { cls: 'bad', n: diff })]);
       CI[sv(x.sys_id)] = { w0: w0, st: st, mode: mode, key: key, tk: tk, tp: tp, tkL: dv(x.task) || '—', tpL: dv(x.top_task) || '—', days: DAYS.map(function (k) { return num(sv(x[k])); }), approved: approved, base: base };
       return { c: c, open: '/time_card.do?sys_id=' + sv(x.sys_id), days: DAYS.map(function (k) { return num(sv(x[k])); }), tot: tot, diff: diff, id: sv(x.sys_id), lab: frDate(w0) + ' · ' + (dv(x.task) || dv(x.top_task) || 'sans projet') + ' · ' + st };
@@ -544,7 +543,7 @@
     var cols = [{ l: 'Semaine', href: listLink('time_card', 'user=' + d.uid + '^week_starts_on>=' + ymd(addD(pd(d.per.f), -6)) + '^week_starts_on<=' + d.per.t) }, { l: 'Projet' }, { l: 'Tâche' }]
       .concat(DL.map(function (x) { return { l: x, num: 1 }; }), [{ l: 'Total' + uS(), num: 1 }, { l: 'État' }, { l: 'Time sheet' }, { l: 'Approuvée le' }, { l: 'Réel alloc.' + uS(), num: 1 }, { l: 'Lignes', num: 1 }, { l: 'Base' }, { l: 'Écart' + uS(), num: 1 }]);
     box.appendChild(h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Time cards (semaines chevauchant la période)' }),
-      h('div', { cls: 'mt', text: 'Réel alloc. : heures réelles (actual_hours) des allocations quotidiennes sur les 7 jours à partir de « Semaine » ; Lignes : nombre de lignes quotidiennes qui le composent ; le montant est un lien vers la liste classique correspondante. Base : tâche, projet ou, si la time card n’a ni projet ni tâche, tout le réel de l’utilisateur sur la semaine. Écart (Approved / Processed seulement) : total de la time card moins Réel alloc. ; en base « utilisateur », total de toutes les time cards approuvées de la semaine moins Réel alloc.' }),
+      h('div', { cls: 'mt', text: 'Réel alloc. : heures réelles (actual_hours) des allocations quotidiennes sur les 7 jours à partir de « Semaine » ; Lignes : nombre de lignes quotidiennes qui le composent ; le montant est un lien vers la liste classique correspondante. Base : tâche ou projet de la time card ; une time card sans projet ni tâche (absence, temps hors projet) est « hors projet » : elle n’est pas comparée au réel des allocations, qui ne porte que le réel de projet. Écart (Approved / Processed seulement) : total de la time card moins Réel alloc.' }),
       dtable({ name: 'time-cards', cols: cols, rows: R, note: d.partial ? 'partiel (40 pages)' : '', totals: function (vis) {
         var t = [C('Σ'), C(''), C('')], sd = [0, 0, 0, 0, 0, 0, 0], st = 0, sg = 0, any = false;
         vis.forEach(function (r) { r.days.forEach(function (v, i) { sd[i] += v; }); st += r.tot; if (r.diff != null) { sg += r.diff; any = true; } });
@@ -566,23 +565,21 @@
     box.appendChild(h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Détail quotidien des time cards' }), h('div', { cls: 'mt', text: 'Non chargé par défaut (une ligne par jour et par time card, table time_card_daily).' }), h('div', { cls: 'tools' }, [sel, dBtn]), out]));
   }
   function drawTCDaily(ld, d, CI) {
-    var dayAppr = {};
-    ld.rows.forEach(function (x) { var c = CI[sv(x.time_card)]; if (c && c.approved) { var k = sv(x.date); dayAppr[k] = (dayAppr[k] || 0) + num(sv(x.time_worked)); } });
     function radDay(mode, key, date) {
       var h1 = 0, n = 0;
-      d.rad.forEach(function (x) { if (x.g.date !== date) return; if (mode === 'user' || (mode === 'top' ? x.g.top_task : x.g.task) === key) { h1 += x.sum.actual_hours; n += x.count; } });
+      d.rad.forEach(function (x) { if (x.g.date !== date) return; if ((mode === 'top' ? x.g.top_task : x.g.task) === key) { h1 += x.sum.actual_hours; n += x.count; } });
       return { h: h1, n: n };
     }
     var R = ld.rows.map(function (x) {
       var id = sv(x.time_card), c = CI[id], dt = sv(x.date), tw = num(sv(x.time_worked));
       if (!c) return { c: [C(frDate(dt), { d: dt }), C('(hors liste)', { href: '/time_card.do?sys_id=' + id }), C('—'), C('—'), C('—'), C(fN(tw), { n: tw }), C('—'), C('—'), C('—'), C('—')], tw: tw, cd: 0, ra: 0, diff: null, open: '/time_card_daily.do?sys_id=' + sv(x.sys_id) };
-      var off = Math.round((pd(dt) - pd(c.w0)) / 864e5), cd = off >= 0 && off < 7 ? c.days[(pd(dt).getDay() + 6) % 7] : null, rf = radDay(c.mode, c.key, dt);
-      var cmp = c.mode === 'user' ? (dayAppr[dt] || 0) : tw, diff = c.approved ? cmp - rf.h : null, mism = cd != null && Math.abs(cd - tw) > 0.005;
+      var off = Math.round((pd(dt) - pd(c.w0)) / 864e5), cd = off >= 0 && off < 7 ? c.days[(pd(dt).getDay() + 6) % 7] : null, rf = c.mode === 'none' ? null : radDay(c.mode, c.key, dt);
+      var diff = c.approved && rf ? tw - rf.h : null, mism = cd != null && Math.abs(cd - tw) > 0.005;
       var cells = [C(frDate(dt), { d: dt }), C(frDate(c.w0), { href: '/time_card.do?sys_id=' + id, d: c.w0 }), C(c.tpL, c.tp ? { href: '/pm_project.do?sys_id=' + c.tp } : null), C(c.tkL, c.tk && c.tk !== c.tp ? { href: '/pm_project_task.do?sys_id=' + c.tk } : null), C(c.st, { cls: 'st st-' + (STC[c.st] || 'pend') }),
         C(fN(tw), { n: tw }), C(cd == null ? '—' : fN(cd), { n: cd, cls: mism ? 'bad' : '' }),
-        C(fN(rf.h), { n: rf.h, href: listLink('resource_allocation_daily', 'user=' + d.uid + '^date=' + dt + '^actual_hours>0' + (c.mode === 'top' ? '^top_task=' + c.tp : c.mode === 'task' ? '^task=' + c.tk : '')) }), C(c.base),
+        rf ? C(fN(rf.h), { n: rf.h, href: listLink('resource_allocation_daily', 'user=' + d.uid + '^date=' + dt + '^actual_hours>0' + (c.mode === 'top' ? '^top_task=' + c.tp : c.mode === 'task' ? '^task=' + c.tk : '')) }) : C('—'), C(c.base),
         diff == null ? C('—') : Math.abs(diff) < 0.01 ? C('✓', { cls: 'good', n: 0 }) : C((diff > 0 ? '+' : '') + fN(diff), { cls: 'bad', n: diff })];
-      return { c: cells, tw: tw, cd: cd || 0, ra: rf.h, diff: diff, open: '/time_card_daily.do?sys_id=' + sv(x.sys_id) };
+      return { c: cells, tw: tw, cd: cd || 0, ra: rf ? rf.h : 0, diff: diff, open: '/time_card_daily.do?sys_id=' + sv(x.sys_id) };
     });
     var cols = [{ l: 'Date' }, { l: 'Semaine' }, { l: 'Projet' }, { l: 'Tâche' }, { l: 'État' }, { l: 'Heures' + uS(), num: 1 }, { l: 'Jour de la carte' + uS(), num: 1 }, { l: 'Réel alloc.' + uS(), num: 1 }, { l: 'Base' }, { l: 'Écart' + uS(), num: 1 }];
     return h('div', null, [h('div', { cls: 'mt', text: 'Heures : time_worked de la table time_card_daily. Jour de la carte : valeur du même jour dans la time card (en rouge si elle diffère des Heures). Réel alloc. et Écart : mêmes règles que le tableau ci-dessus, jour par jour (Approved / Processed seulement).' }),
