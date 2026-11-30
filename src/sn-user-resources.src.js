@@ -2,7 +2,7 @@
  * Source lisible ; le fichier servi est sn-user-resources.js (minifié : npm run build ou voir CONTEXT.md). */
 (function () {
   'use strict';
-  var VER = 'v2026-11-30.4';
+  var VER = 'v2026-11-30.5';
   var ID = 'snus-overlay', CSSID = 'snus-style', LS = 'snus.v1';
   var old = document.getElementById(ID);
   if (old) { old._close && old._close(); return; }
@@ -211,7 +211,24 @@
   /* ---------- Rendu : composants ---------- */
   function fH(hrs) { return P.unit === 'j' ? NF.format(hrs / 8) + ' j' : NF.format(hrs) + ' h'; }
   /* Infobulles « i » : comment chaque chiffre est obtenu */
-  function ii(t) { return h('span', { cls: 'ii', title: t, 'aria-label': t, text: 'i', onclick: function (e) { e.stopPropagation(); } }); }
+  var TIPEL = null, TIPPIN = null;
+  function tipBox() { if (!TIPEL || !TIPEL.isConnected) { TIPEL = h('div', { id: 'snus-tip', role: 'tooltip' }); ov.appendChild(TIPEL); } return TIPEL; }
+  function tipShow(el, t) {
+    var b = tipBox(); b.textContent = t; b.style.display = 'block';
+    var r = el.getBoundingClientRect(), w = b.offsetWidth, hh = b.offsetHeight, x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.bottom + 8;
+    if (y + hh > innerHeight - 8) y = Math.max(8, r.top - hh - 8);
+    b.style.left = x + 'px'; b.style.top = y + 'px';
+  }
+  function tipHide() { if (TIPEL) TIPEL.style.display = 'none'; TIPPIN = null; }
+  function ii(t) {
+    var e = h('span', { cls: 'ii', 'aria-label': t, tabindex: '0', role: 'img', text: 'i' });
+    e.addEventListener('mouseenter', function () { if (!TIPPIN) tipShow(e, t); });
+    e.addEventListener('mouseleave', function () { if (TIPPIN !== e) tipHide(); });
+    e.addEventListener('focus', function () { tipShow(e, t); });
+    e.addEventListener('blur', function () { if (TIPPIN !== e) tipHide(); });
+    e.addEventListener('click', function (ev) { ev.stopPropagation(); if (TIPPIN === e) tipHide(); else { TIPPIN = e; tipShow(e, t); } });
+    return e;
+  }
   var U1 = ' Heures, ou jours-homme (1 j = 8 h) selon le bouton Unité.';
   var NOP = ' Les lignes sans projet ne sont pas comptées.';
   var BASE = 'Ce à quoi la time card est comparée : la tâche, ou le projet si la carte n’a pas de tâche ; « hors projet » pour une carte sans projet ni tâche (absence…), qui n’est pas comparée.';
@@ -467,7 +484,7 @@
   function C(t, o) { var c = { t: t == null ? '' : String(t) }; if (o) for (var k in o) c[k] = o[k]; return c; }
   function empty(c) { return c.t === '' || c.t === '—'; }
   function dtable(o) {
-    var stt = { sort: null, asc: true, q: '' }, sm = P.sorts[o.name];
+    var stt = { sort: null, asc: true, q: '', act: null }, sm = P.sorts[o.name];
     if (sm) o.cols.forEach(function (c, i) { if (c.l === sm.l) { stt.sort = i; stt.asc = sm.asc; } });
     var wrap = h('div'), tw = h('div', { cls: 'tw' }), cnt = h('span', { cls: 'mt' });
     var fq = h('input', { cls: 'fld sm', type: 'search', placeholder: 'Filtrer…', oninput: function () { stt.q = fq.value; draw(); } });
@@ -509,6 +526,7 @@
         if (c.href) th.appendChild(h('a', { cls: 'hl', href: c.href, target: '_blank', rel: 'noopener', title: 'Ouvrir la liste classique filtrée', text: '↗', onclick: function (e) { e.stopPropagation(); } }));
         tr.appendChild(th);
       });
+      if (o.rowAction) tr.appendChild(h('th', { text: o.rowAction.head || '' }));
       var tb = h('tbody');
       vis.forEach(function (r) {
         var row = h('tr');
@@ -518,10 +536,11 @@
           if (i === 0 && r.open) td.appendChild(h('a', { cls: 'ro', href: r.open, target: '_blank', rel: 'noopener', title: 'Ouvrir', text: '↗' }));
           row.appendChild(td);
         });
+        if (o.rowAction) row.appendChild(h('td', null, [h('button', { cls: 'btn sm ' + (stt.act === r ? 'on' : 'sec'), text: o.rowAction.label, title: o.rowAction.title || '', onclick: function () { stt.act = r; draw(); o.rowAction.onclick(r); } })]));
         tb.appendChild(row);
       });
       var tf = h('tfoot');
-      if (o.totals) { var fr = h('tr'); o.totals(vis).forEach(function (c, i) { fr.appendChild(h('td', { cls: (o.cols[i].num ? 'n ' : '') + (c.cls || ''), text: c.t })); }); tf.appendChild(fr); }
+      if (o.totals) { var fr = h('tr'); o.totals(vis).forEach(function (c, i) { fr.appendChild(h('td', { cls: (o.cols[i].num ? 'n ' : '') + (c.cls || ''), text: c.t })); }); if (o.rowAction) fr.appendChild(h('td')); tf.appendChild(fr); }
       tw.textContent = ''; tw.appendChild(h('table', { cls: 'tb' }, [h('thead', null, [tr]), tb, tf]));
       cnt.textContent = vis.length + ' / ' + o.rows.length + ' ligne(s)' + (o.note ? ' · ' + o.note : '');
     }
@@ -601,25 +620,27 @@
       .concat(DL.map(function (x) { return { l: x, num: 1 }; }), [{ l: 'Total' + uS(), num: 1 }, { l: 'État' }, { l: 'Time sheet' }, { l: 'Approuvée le' }, { l: 'Réel alloc.' + uS(), num: 1 }, { l: 'Lignes', num: 1 }, { l: 'Base' }, { l: 'Écart' + uS(), num: 1 }]);
     box.appendChild(h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Time cards (semaines chevauchant la période)' }),
       h('div', { cls: 'mt', text: 'Réel alloc. : heures réelles (actual_hours) des allocations quotidiennes sur les 7 jours à partir de « Semaine » ; Lignes : nombre de lignes quotidiennes qui le composent ; le montant est un lien vers la liste classique correspondante. Base : tâche ou projet de la time card ; une time card sans projet ni tâche (absence, temps hors projet) est « hors projet » : elle n’est pas comparée au réel des allocations, qui ne porte que le réel de projet. Écart (Approved / Processed seulement) : total de la time card moins Réel alloc.' }),
-      dtable({ name: 'time-cards', cols: cols, rows: R, note: d.partial ? 'partiel (40 pages)' : '', totals: function (vis) {
+      dtable({ name: 'time-cards', cols: cols, rows: R, note: d.partial ? 'partiel (40 pages)' : '', rowAction: { head: 'Détail', label: 'Détail', title: 'Afficher le détail quotidien de cette time card', onclick: function (r) { loadDet(r.id, r.lab); } }, totals: function (vis) {
         var t = [C('Σ'), C(''), C('')], sd = [0, 0, 0, 0, 0, 0, 0], st = 0, sg = 0, any = false;
         vis.forEach(function (r) { r.days.forEach(function (v, i) { sd[i] += v; }); st += r.tot; if (r.diff != null) { sg += r.diff; any = true; } });
         sd.forEach(function (v) { t.push(C(v ? fN(v) : '')); });
         t.push(C(fN(st)), C(''), C(''), C(''), C(''), C(''), C(''), C(!any ? '—' : Math.abs(sg) < 0.01 ? '✓' : (sg > 0 ? '+' : '') + fN(sg), { cls: any ? (Math.abs(sg) < 0.01 ? 'good' : 'bad') : '' }));
         return t; } })]));
 
-    /* détail quotidien (time_card_daily), à la demande */
-    var sel = h('select', { cls: 'fld sm' }, [h('option', { value: '', text: 'Toutes les time cards' })].concat(R.map(function (r) { return h('option', { value: r.id, text: r.lab }); })));
-    var out = h('div'), dBtn = h('button', { cls: 'btn sm', text: 'Charger le détail quotidien', onclick: async function () {
-      var tcid = sel.value, lo = ymd(addD(pd(d.per.f), -6)), hi = ymd(addD(pd(d.per.t), 6)), key = [d.uid, 'tcd', d.per.f, d.per.t, tcid, P.force].join('|'), ld = S.cache[key];
-      out.textContent = ''; out.appendChild(phLine('Chargement…')); dBtn.disabled = true;
+    /* détail quotidien (time_card_daily), à la demande : bouton « Détail » sur chaque ligne */
+    var out = h('div'), ctt = h('div', { cls: 'ct', text: 'Détail quotidien des time cards' }), allBtn = h('button', { cls: 'btn sec sm', text: 'Toutes les time cards', onclick: function () { loadDet('', 'toutes les time cards'); } });
+    var dcard = h('div', { cls: 'card' }, [ctt, h('div', { cls: 'mt', text: 'Non chargé par défaut (une ligne par jour et par time card, table time_card_daily). Clique sur « Détail » dans une ligne du tableau.' }), h('div', { cls: 'tools' }, [allBtn]), out]);
+    async function loadDet(tcid, label) {
+      var lo = ymd(addD(pd(d.per.f), -6)), hi = ymd(addD(pd(d.per.t), 6)), key = [d.uid, 'tcd', d.per.f, d.per.t, tcid, P.force].join('|'), ld = S.cache[key];
+      ctt.textContent = 'Détail quotidien : ' + label; out.textContent = ''; out.appendChild(phLine('Chargement…')); allBtn.disabled = true;
+      try { dcard.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e0) {}
       try {
         if (!ld) ld = S.cache[key] = await rows('time_card_daily', 'time_card.user=' + d.uid + '^date>=' + lo + '^date<=' + hi + (tcid ? '^time_card=' + tcid : '') + '^ORDERBYdate', ['sys_id', 'date', 'time_card', 'time_worked'], true);
         out.textContent = ''; out.appendChild(drawTCDaily(ld, d, CI));
       } catch (e) { out.textContent = ''; out.appendChild(h('div', { cls: 'err-box', text: e.message + (e.status ? ' [' + e.status + ']' : '') })); }
-      dBtn.disabled = false;
-    } });
-    box.appendChild(h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Détail quotidien des time cards' }), h('div', { cls: 'mt', text: 'Non chargé par défaut (une ligne par jour et par time card, table time_card_daily).' }), h('div', { cls: 'tools' }, [sel, dBtn]), out]));
+      allBtn.disabled = false;
+    }
+    box.appendChild(dcard);
   }
   function drawTCDaily(ld, d, CI) {
     function radDay(mode, key, date) {
@@ -693,7 +714,7 @@
     var card = h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Allocations par ' + (gran === 'w' ? 'semaine' : 'mois') + ' (heures allouées)' }),
       h('div', { cls: 'mt', text: 'Alloué et réel : allocations quotidiennes de la période. Coûts dans la devise du rate model de chaque allocation (non convertis).' }),
       granBar(function () { render(); }),
-      dtable({ name: 'allocations', cols: cols, rows: R, note: d.partial ? 'partiel (40 pages)' : '', totals: function (vis) {
+      dtable({ name: 'allocations', cols: cols, rows: R, note: d.partial ? 'partiel (40 pages)' : '', rowAction: { head: 'Détail', label: 'Détail', title: 'Afficher le détail quotidien de cette allocation', onclick: function (r) { loadDet(r.id, r.c[0].t + (r.c[2].t !== '—' ? ' · ' + r.c[2].t : '')); } }, totals: function (vis) {
         var t = [C('Σ'), C(''), C(''), C(''), C(''), C(''), C('')];
         bk.forEach(function (b) { var v = 0; vis.forEach(function (r) { v += r.o.b[b.k] || 0; }); t.push(C(v ? fN(v) : '')); });
         var h1 = 0, a1 = 0, c1 = 0, c2 = 0; vis.forEach(function (r) { h1 += r.o.h; a1 += r.o.a; c1 += r.o.c; c2 += r.o.ca; });
@@ -701,20 +722,22 @@
         return t; } })]);
     box.appendChild(card);
 
-    /* détail quotidien, à la demande */
-    var sel = h('select', { cls: 'fld sm' }, [h('option', { value: '', text: 'Toutes les allocations' })].concat(R.map(function (r) { return h('option', { value: r.id, text: r.c[0].t + (r.c[2].t !== '—' ? ' · ' + r.c[2].t : '') }); })));
-    var out = h('div'), dBtn = h('button', { cls: 'btn sm', text: 'Charger le détail quotidien', onclick: async function () {
-      var al = sel.value, key = [d.uid, 'rld', d.per.f, d.per.t, al, P.force].join('|'), ld = S.cache[key];
+    /* détail quotidien, à la demande : bouton « Détail » sur chaque ligne */
+    var out = h('div'), ctt = h('div', { cls: 'ct', text: 'Détail quotidien' }), allBtn = h('button', { cls: 'btn sec sm', text: 'Toutes les allocations', onclick: function () { loadDet('', 'toutes les allocations'); } });
+    var dcard = h('div', { cls: 'card' }, [ctt, h('div', { cls: 'mt', text: 'Non chargé par défaut (une ligne par jour et par allocation). Clique sur « Détail » dans une ligne du tableau.' }), h('div', { cls: 'tools' }, [allBtn]), out]);
+    async function loadDet(al, label) {
+      var key = [d.uid, 'rld', d.per.f, d.per.t, al, P.force].join('|'), ld = S.cache[key];
       var alQ = al === NONE ? '^allocationISEMPTY' : al ? '^allocation=' + al : '';
-      out.textContent = ''; out.appendChild(phLine('Chargement…')); dBtn.disabled = true;
+      ctt.textContent = 'Détail quotidien : ' + label; out.textContent = ''; out.appendChild(phLine('Chargement…')); allBtn.disabled = true;
+      try { dcard.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e0) {}
       try {
         if (!ld) ld = S.cache[key] = (await rows('resource_allocation_daily', 'user=' + d.uid + '^date>=' + d.per.f + '^date<=' + d.per.t + alQ + '^ORDERBYdate',
           ['sys_id', 'date', 'allocation', 'top_task', 'task', 'type', 'hours', 'actual_hours', 'allocated_hourly_rate', 'allocated_cost', 'actual_cost'], true));
         out.textContent = ''; out.appendChild(drawDaily(ld, d, info));
       } catch (e) { out.textContent = ''; out.appendChild(h('div', { cls: 'err-box', text: e.message + (e.status ? ' [' + e.status + ']' : '') })); }
-      dBtn.disabled = false;
-    } });
-    box.appendChild(h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Détail quotidien' }), h('div', { cls: 'mt', text: 'Non chargé par défaut (une ligne par jour et par allocation).' }), h('div', { cls: 'tools' }, [sel, dBtn]), out]));
+      allBtn.disabled = false;
+    }
+    box.appendChild(dcard);
   }
   function drawDaily(ld, d, info) {
     var R = ld.rows.map(function (x) {
@@ -826,6 +849,7 @@
     '.fld.sm,.btn.sm{padding:4px 8px;font-size:12px}',
     '.tools{display:flex;gap:8px;align-items:center;margin:6px 0 0}',
     '.tb tfoot td{position:sticky;bottom:0;background:#F3F4F6;font-weight:700;border-top:2px solid #D1D5DB}.tb th{cursor:pointer;user-select:none}',
+    '#snus-tip{display:none;position:fixed;z-index:2147483647;max-width:340px;padding:8px 11px;border-radius:8px;background:#111827;color:#fff;font-size:12px;font-weight:400;line-height:1.45;text-transform:none;letter-spacing:0;box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none;white-space:normal}',
     '.ii{display:inline-block;width:13px;height:13px;line-height:13px;margin-left:4px;border-radius:50%;background:#E5E7EB;color:#4B5563;font:italic 600 10px Georgia,serif;text-align:center;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0}.ii:hover{background:#3758F9;color:#fff}',
     '.hl{margin-left:4px;color:#3758F9;text-decoration:none;font-weight:700}.cl{color:#3758F9;text-decoration:none}.cl:hover{text-decoration:underline}',
     '.ro{margin-left:6px;color:#3758F9;text-decoration:none;visibility:hidden;font-size:11px}.tb tr:hover .ro{visibility:visible}.tb tbody tr:hover td{background:#F7FAFC}',
@@ -859,6 +883,8 @@
   function onKey(e) { if (e.key === 'Escape') close(); }
   function close() { ov.remove(); st.remove(); document.removeEventListener('keydown', onKey, true); }
   ov._close = close; document.addEventListener('keydown', onKey, true);
+  ov.addEventListener('click', function (e) { if (!e.target.classList || !e.target.classList.contains('ii')) tipHide(); });
+  ov.addEventListener('scroll', tipHide, true);
 
   function setTab(k) { S.tab = k; P.tab = k; save(); render(); }
   function drawTabs() {
