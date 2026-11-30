@@ -110,7 +110,11 @@ resource_allocation_daily?sysparm_query=allocation.resource_assignment.top_task=
 - **Reste non vérifié** : le cas parent + sous-projets avec expense lines non copiées (mode `separe` ou `inclus_calcul`, vérifié seulement en simulation) ; sous-projets imbriqués sur plusieurs niveaux ; lecture de `sys_properties` avec le compte de l'instance cliente ; volume sur un gros projet (limite 40 pages × 500, lecture partielle signalée) ; une ligne `task` par période ou une par `expense_type` (observé : une par période et par type, M09 capex et opex séparés).
 - Voir le doc de projet `sn-sous-projets-cout-rollup.md` pour les hypothèses et le plan de vérification sur l'instance.
 
-## Version courante : v2026-11-30.1 (réconciliation en arbre)
+## Version courante : v2026-11-30.2 (réconciliation : colonne actual_cost_project_currency)
+- Réconciliation : nouvelle colonne « actual_cost_project_currency » (champ du projet/tâche, devise projet) ; la colonne « work_cost » lit désormais uniquement le champ `work_cost` (montant natif, comme le panneau Project Navigator) ; l'écart compare les deux.
+- Correctif : en v2026-11-30.1 le pied de tableau de la réconciliation avait remplacé par erreur le pied (`<tfoot>`) des minilists (regex trop large) ; restauré, le pied de la réconciliation est corrigé au bon endroit. Piège : ne jamais remplacer `<tfoot>` par regex sans borner sur `snfusOpenCostRecon`.
+
+## Version précédente : v2026-11-30.1 (réconciliation en arbre)
 - Tableau « Réconciliation » : lignes dans l'ordre de l'arbre (sous-projets d'abord, puis tâches triées par wbs numérique, via `parent`), indentation par profondeur, ▾/▸ pour replier/déplier, boutons « Tout replier / Tout déplier ». Helpers : `_snfusRecOrder`, `_snfusRecRows`, `snfusRecToggle`, `snfusRecAll`.
 - Sous chaque nœud qui a des enfants : ligne grise « Σ » = cumul du nœud + descendants (même colonne ; colonnes projet/tâches séparées par type). Attention : work_cost et RAD « sur le projet » d'un parent contiennent déjà ses enfants → double comptage dans le cumul (signalé dans la légende).
 - Clic sur un chiffre de somme (EX, CP, RAD, cumuls, pieds de tableau) → vue liste filtrée (nouvel onglet) ; clic sur un champ (work_cost) ou sur la ligne → enregistrement. Liste du cumul work_cost = `planned_task_list` (sys_idIN).
