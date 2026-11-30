@@ -2,7 +2,7 @@
  * Source lisible ; le fichier servi est sn-user-resources.js (minifié : npm run build ou voir CONTEXT.md). */
 (function () {
   'use strict';
-  var VER = 'v2026-11-30.1';
+  var VER = 'v2026-11-30.2';
   var ID = 'snus-overlay', CSSID = 'snus-style', LS = 'snus.v1';
   var old = document.getElementById(ID);
   if (old) { old._close && old._close(); return; }
@@ -209,8 +209,62 @@
 
   /* ---------- Rendu : composants ---------- */
   function fH(hrs) { return P.unit === 'j' ? NF.format(hrs / 8) + ' j' : NF.format(hrs) + ' h'; }
-  function tile(label, value, sub, cls) {
-    return h('div', { cls: 'tile ' + (cls || '') }, [h('div', { cls: 'tl', text: label }), h('div', { cls: 'tv', text: value }), sub ? h('div', { cls: 'ts', text: sub }) : null]);
+  /* Infobulles « i » : comment chaque chiffre est obtenu */
+  function ii(t) { return h('span', { cls: 'ii', title: t, 'aria-label': t, text: 'i', onclick: function (e) { e.stopPropagation(); } }); }
+  var U1 = ' Heures, ou jours-homme (1 j = 8 h) selon le bouton Unité.';
+  var NOP = ' Les lignes sans projet ne sont pas comptées.';
+  var BASE = 'Ce à quoi la time card est comparée : la tâche, ou le projet si la carte n’a pas de tâche ; « hors projet » pour une carte sans projet ni tâche (absence…), qui n’est pas comparée.';
+  var TIPS = {
+    'mois|Capacité': 'Somme des agrégats mensuels (resource_aggregate_monthly) de catégorie « capacity » pour ce mois.' + U1,
+    'mois|Alloué': 'Somme des heures allouées (hours) des allocations quotidiennes (resource_allocation_daily) de ce mois, lues ligne à ligne.' + U1,
+    'mois|Réel': 'Somme des heures réelles (actual_hours) des allocations quotidiennes de ce mois.' + NOP + U1,
+    'mois|Occupation': 'Alloué ÷ Capacité × 100. Calculé seulement pour un mois entier compris dans la période et avec une capacité > 0 ; rouge au-dessus de 100 %.',
+    'mois|Agrégat alloué': 'Somme des agrégats mensuels de catégories « non_project_time » et « project_allocated » pour ce mois.' + U1,
+    'mois|Écart (agrégat − alloc.)': 'Agrégat alloué − Alloué. ✓ si égal ; négatif = il manque de l’alloué dans les agrégats. « — » pour un mois partiel ou sans agrégat.' + U1,
+    'mois|Coût alloué': 'Somme de allocated_cost des allocations quotidiennes du mois, dans la devise du rate model.',
+    'mois|Coût réel': 'Somme de actual_cost des allocations quotidiennes du mois, dans la devise du rate model.' + NOP,
+    'assignations|Effort': 'Champ « effort » de l’assignation, tel que saisi (non converti) ; voir Type d’effort.',
+    'assignations|Alloué': 'Somme des heures allouées des allocations quotidiennes de l’allocation liée à cette assignation, sur la période.' + U1,
+    'assignations|Réel': 'Somme de actual_hours des allocations quotidiennes de l’allocation liée à cette assignation, sur la période.' + NOP + U1,
+    'allocations|Σ Alloué': 'Somme des colonnes de périodes : heures allouées (hours) de cette allocation sur la période.' + U1,
+    'allocations|Σ Réel': 'Somme de actual_hours des allocations quotidiennes de cette allocation, sur la période.' + NOP + U1,
+    'time-cards|Semaine': 'Premier jour de la semaine de la time card (week_starts_on) ; peut être un dimanche. La semaine couvre 7 jours à partir de cette date.',
+    'time-cards|Total': 'Champ « total » de la time card (somme des 7 jours).' + U1,
+    'time-cards|État': 'Pending, Submitted, Approved, Processed, Rejected ou Recalled. L’Écart n’est calculé que pour Approved et Processed.',
+    'time-cards|Réel alloc.': 'Somme de actual_hours des allocations quotidiennes de l’utilisateur sur les 7 jours à partir de « Semaine », pour la même tâche (ou le même projet si la carte n’a pas de tâche). « — » pour une carte hors projet. Le montant ouvre la liste classique correspondante.' + U1,
+    'time-cards|Lignes': 'Nombre de lignes d’allocations quotidiennes (avec du réel) qui composent le Réel alloc.',
+    'time-cards|Base': BASE,
+    'time-cards|Écart': 'Total − Réel alloc. (Approved / Processed seulement). ✓ si égal ; « — » pour une carte non approuvée ou hors projet.' + U1,
+    'time-cards-quotidien|Heures': 'Champ time_worked de la table time_card_daily pour ce jour.' + U1,
+    'time-cards-quotidien|Jour de la carte': 'Valeur du même jour de la semaine dans la time card (champs monday…sunday) ; en rouge si elle diffère de Heures.' + U1,
+    'time-cards-quotidien|Réel alloc.': 'actual_hours des allocations quotidiennes de ce jour, pour la même tâche (ou le même projet si la carte n’a pas de tâche) ; « — » pour une carte hors projet.' + U1,
+    'time-cards-quotidien|Base': BASE,
+    'time-cards-quotidien|Écart': 'Heures − Réel alloc. du jour (Approved / Processed seulement). ✓ si égal.' + U1,
+    'allocations-quotidiennes|Type': 'project_work (travail de projet) ou ktlo (activité courante, hors projet).',
+    'allocations-quotidiennes|Alloué': 'Champ hours de la ligne quotidienne.' + U1,
+    'allocations-quotidiennes|Réel': 'Champ actual_hours de la ligne ; 0 pour une ligne sans projet (non comptée).' + U1,
+    'allocations-quotidiennes|Taux horaire': 'Champ allocated_hourly_rate de la ligne (devise du rate model).',
+    'allocations-quotidiennes|Coût alloué': 'Champ allocated_cost de la ligne.',
+    'allocations-quotidiennes|Coût réel': 'Champ actual_cost de la ligne ; 0 pour une ligne sans projet.',
+    'agregats|Capacité': 'Agrégats de catégorie « capacity » de la période (resource_aggregate_monthly ou weekly).' + U1,
+    'agregats|Disponibilité': 'Agrégats de catégorie « availability » de la période.' + U1,
+    'agregats|Alloué agrégat': 'Agrégats de catégories « non_project_time » et « project_allocated ».' + U1,
+    'agregats|Réel agrégat': 'Agrégats de catégorie « project_actual » (réel de projet). « — » = aucune ligne d’agrégat, ce qui n’est pas 0.' + U1,
+    'agregats|Occupation': 'Alloué agrégat ÷ Capacité × 100.',
+    'agregats|Utilisation': 'Somme du champ « utilization » des agrégats de catégorie « availability ».',
+    'agregats|Alloué alloc.': 'Somme de hours des allocations quotidiennes sur la même période.' + U1,
+    'agregats|Écart alloué': 'Alloué agrégat − Alloué alloc. ✓ si égal ; négatif = il manque de l’alloué dans les agrégats.' + U1,
+    'agregats|Réel alloc.': 'Somme de actual_hours des allocations quotidiennes sur la même période.' + NOP + U1,
+    'agregats|Écart réel': 'Réel agrégat − Réel alloc. ✓ si égal ; négatif = il manque du réel dans les agrégats.' + U1
+  };
+  var DL_TIP = 'Heures saisies ce jour de la semaine dans la time card (champs monday…sunday).' + U1;
+  function tipOf(name, label) {
+    var l = String(label).replace(/ \((h|j)\)$/, ''), t = TIPS[name + '|' + l];
+    if (!t && name === 'time-cards' && ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].indexOf(l) >= 0) t = DL_TIP;
+    return t || '';
+  }
+  function tile(label, value, sub, cls, tip) {
+    return h('div', { cls: 'tile ' + (cls || '') }, [h('div', { cls: 'tl' }, [label, tip ? ii(tip) : null]), h('div', { cls: 'tv', text: value }), sub ? h('div', { cls: 'ts', text: sub }) : null]);
   }
   function listLink(tbl, q) { return '/' + tbl + '_list.do?sysparm_query=' + enc(q); }
   function link(text, href, cls) { return h('a', { cls: cls || 'ql', href: href, target: '_blank', rel: 'noopener', text: text }); }
@@ -338,14 +392,14 @@
     box.appendChild(cn);
 
     var ks = h('div', { cls: 'tiles' }, [
-      tile('Capacité', hasCap ? fH(cap) : 'n/d', hasCap ? (aligned ? 'agrégats mensuels' : 'mois entiers (période partielle)') : 'aucun agrégat sur la période'),
-      tile('Alloué', fH(al), 'allocations quotidiennes'),
-      tile('Réel', fH(ac), 'heures réalisées'),
-      tile('Taux d’occupation', occ == null ? 'n/d' : NF.format(occ) + ' %', 'alloué / capacité', occ == null ? '' : occ > 100 ? 'bad' : occ >= 80 ? 'good' : '')
+      tile('Capacité', hasCap ? fH(cap) : 'n/d', hasCap ? (aligned ? 'agrégats mensuels' : 'mois entiers (période partielle)') : 'aucun agrégat sur la période', '', 'Somme des agrégats mensuels de catégorie « capacity » sur les mois couverts par la période.'),
+      tile('Alloué', fH(al), 'allocations quotidiennes', '', 'Somme des heures allouées (hours) des allocations quotidiennes de la période.'),
+      tile('Réel', fH(ac), 'heures réalisées', '', 'Somme des heures réelles (actual_hours) des allocations quotidiennes de la période.' + NOP),
+      tile('Taux d’occupation', occ == null ? 'n/d' : NF.format(occ) + ' %', 'alloué / capacité', occ == null ? '' : occ > 100 ? 'bad' : occ >= 80 ? 'good' : '', 'Alloué ÷ Capacité × 100. Calculé seulement quand la période est composée de mois entiers et que la capacité est > 0 ; rouge au-dessus de 100 %, vert à partir de 80 %.')
     ]);
     if (P.costs) {
-      ks.appendChild(tile('Coût alloué', NF.format(cAl), 'devise du rate model'));
-      ks.appendChild(tile('Coût réel', NF.format(cAc), 'devise du rate model'));
+      ks.appendChild(tile('Coût alloué', NF.format(cAl), 'devise du rate model', '', 'Somme de allocated_cost des allocations quotidiennes de la période.'));
+      ks.appendChild(tile('Coût réel', NF.format(cAc), 'devise du rate model', '', 'Somme de actual_cost des allocations quotidiennes de la période.' + NOP));
     }
     box.appendChild(ks);
 
@@ -398,7 +452,7 @@
     out.appendChild(h('div', { cls: 'mt', text: 'Dernière mise à jour : agrégats mensuels ' + (r.aggUpd || 'n/d') + ' · allocations quotidiennes ' + (r.radUpd || 'n/d') + ' · ' + r.req + ' requêtes (' + modeUsed + ')' }));
     var bad = r.list.filter(function (m) { return !m.ok; });
     if (bad.length) {
-      var t = h('table', { cls: 'tb' }, [h('thead', null, [h('tr', null, ['Mois', 'Écart alloué (agrégat − alloc.)', 'Écart réel (agrégat − alloc.)'].map(function (x, i) { return h('th', { text: x, cls: i ? 'n' : '' }); }))])]), b = h('tbody');
+      var t = h('table', { cls: 'tb' }, [h('thead', null, [h('tr', null, [['Mois', ''], ['Écart alloué (agrégat − alloc.)', 'Agrégats mensuels « non_project_time » + « project_allocated » − heures allouées des allocations quotidiennes du mois, en heures. Négatif = il manque de l’alloué dans les agrégats.'], ['Écart réel (agrégat − alloc.)', 'Agrégats mensuels « project_actual » − heures réelles des allocations quotidiennes du mois (lignes sans projet exclues), en heures. Négatif = il manque du réel dans les agrégats.']].map(function (x, i) { return h('th', { cls: i ? 'n' : '' }, [x[0], x[1] ? ii(x[1]) : null]); }))])]), b = h('tbody');
       bad.forEach(function (m) { b.appendChild(h('tr', null, [h('td', { text: m.m.slice(0, 7).split('-').reverse().join('-') }), h('td', { cls: 'n bad', text: NF.format(m.dAl) + ' h' }), h('td', { cls: 'n bad', text: NF.format(m.dAct) + ' h' })])); });
       t.appendChild(b); out.appendChild(h('div', { cls: 'tw' }, [t]));
     }
@@ -449,6 +503,7 @@
       var tr = h('tr');
       o.cols.forEach(function (c, i) {
         var th = h('th', { cls: c.num ? 'n' : '', text: c.l + (stt.sort === i ? (stt.asc ? ' ▲' : ' ▼') : ''), onclick: function () { if (stt.sort === i) stt.asc = !stt.asc; else { stt.sort = i; stt.asc = true; } if (o.name) { P.sorts[o.name] = { l: c.l, asc: stt.asc }; save(); } draw(); } });
+        var tp = c.tip || tipOf(o.name, c.l); if (tp) th.appendChild(ii(tp));
         if (c.href) th.appendChild(h('a', { cls: 'hl', href: c.href, target: '_blank', rel: 'noopener', title: 'Ouvrir la liste classique filtrée', text: '↗', onclick: function (e) { e.stopPropagation(); } }));
         tr.appendChild(th);
       });
@@ -631,7 +686,7 @@
       return { c: c, o: o, id: id === '' ? NONE : id };
     });
     var cols = [{ l: 'N°', href: listLink('resource_allocation', 'resource_assignment.user_resource=' + d.uid) }, { l: 'Projet' }, { l: 'Tâche' }, { l: 'Assignation' }, { l: 'Plan' }, { l: 'Début' }, { l: 'Fin' }]
-      .concat(bk.map(function (b) { return { l: b.l, num: 1 }; }), [{ l: 'Σ Alloué' + uS(), num: 1, href: listLink('resource_allocation_daily', 'user=' + d.uid + '^date>=' + d.per.f + '^date<=' + d.per.t) }, { l: 'Σ Réel' + uS(), num: 1 }]);
+      .concat(bk.map(function (b) { return { l: b.l, num: 1, tip: 'Heures allouées (hours) de cette allocation sur ' + b.l + '.' + U1 }; }), [{ l: 'Σ Alloué' + uS(), num: 1, href: listLink('resource_allocation_daily', 'user=' + d.uid + '^date>=' + d.per.f + '^date<=' + d.per.t) }, { l: 'Σ Réel' + uS(), num: 1 }]);
     if (P.costs) cols.push({ l: 'Coût alloué', num: 1 }, { l: 'Coût réel', num: 1 });
     var card = h('div', { cls: 'card' }, [h('div', { cls: 'ct', text: 'Allocations par ' + (gran === 'w' ? 'semaine' : 'mois') + ' (heures allouées)' }),
       h('div', { cls: 'mt', text: 'Alloué et réel : allocations quotidiennes de la période. Coûts dans la devise du rate model de chaque allocation (non convertis).' }),
@@ -765,6 +820,7 @@
     '.fld.sm,.btn.sm{padding:4px 8px;font-size:12px}',
     '.tools{display:flex;gap:8px;align-items:center;margin:6px 0 0}',
     '.tb tfoot td{position:sticky;bottom:0;background:#F3F4F6;font-weight:700;border-top:2px solid #D1D5DB}.tb th{cursor:pointer;user-select:none}',
+    '.ii{display:inline-block;width:13px;height:13px;line-height:13px;margin-left:4px;border-radius:50%;background:#E5E7EB;color:#4B5563;font:italic 600 10px Georgia,serif;text-align:center;cursor:help;vertical-align:middle;text-transform:none;letter-spacing:0}.ii:hover{background:#3758F9;color:#fff}',
     '.hl{margin-left:4px;color:#3758F9;text-decoration:none;font-weight:700}.cl{color:#3758F9;text-decoration:none}.cl:hover{text-decoration:underline}',
     '.ro{margin-left:6px;color:#3758F9;text-decoration:none;visibility:hidden;font-size:11px}.tb tr:hover .ro{visibility:visible}.tb tbody tr:hover td{background:#F7FAFC}',
     '.st{font-weight:600}.st-pend{color:#6B7280}.st-subm{color:#B45309}.st-appr{color:#16A34A}.st-proc{color:#0E7490}.st-rej{color:#DC2626}.st-rec{color:#C2410C}'

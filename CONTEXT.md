@@ -164,7 +164,10 @@ Script de diagnostic à lancer dans la console :
 - **Purge jsDelivr** : `https://purge.jsdelivr.net/gh/sandraponard-lgtm/sn-bookmarklet@main/sn-user-resources.js` (ou épingler un commit : `@<sha>`).
 - Versions propres à ce fichier (`vAAAA-MM-JJ.N`, affichée dans l'en-tête).
 
-## Version courante : v2026-11-30.1 (time cards sans projet = hors projet, plus d'écart)
+## Version courante : v2026-11-30.2 (infobulles « i » sur les colonnes calculées)
+- v2026-11-30.2 : petit « i » dans les en-têtes de colonnes et les tuiles de la vue d'ensemble ; au survol, explication de la façon dont le chiffre est obtenu (champ source, formule, catégories d'agrégats, exclusion du réel sans projet, unité h / j). Textes dans le dictionnaire `TIPS` (clé `<nom du tableau>|<libellé sans unité>`), appliqués par `dtable` via `tipOf()` ; `c.tip` dans la définition d'une colonne prime (colonnes de périodes des Allocations). Les exports Copier / CSV ne sont pas modifiés. Quand une colonne ou une formule change, mettre à jour `TIPS` dans le même commit.
+
+## v2026-11-30.1 (time cards sans projet = hors projet, plus d'écart)
 - v2026-11-30.1 : une time card **sans projet ni tâche** (absence, temps hors projet) n'est plus comparée au réel : Base « hors projet (absence…) », Réel alloc. / Lignes / Écart « — » (tableau des semaines et détail quotidien). Le mode « utilisateur (semaine) » est supprimé : il additionnait les heures d'absence aux cartes projet et les comparait à un réel qui ne les contient pas (faux Écart de +8 h pour 8 h d'absence), et n'avait plus de sens depuis que le réel sans projet n'est plus compté (v2026-11-27.8). Les cartes projet restent comparées au réel de leur tâche ou de leur projet.
 - Constat (instance cliente, capture de Sandra) : chaque semaine en écart de +8 h contenait une time card Approved sans projet/tâche de 8 h (absence) ; réel alloc. 32 h = 40 h − 8 h d'absence.
 
