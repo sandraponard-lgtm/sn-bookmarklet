@@ -128,20 +128,20 @@
     }
     if (i.nCopyFromSub > 0 && near(i.wcRoot, i.sumAtRoot)) {
       out.mode = 'inclus_copie'; out.confidence = 'élevée';
-      out.text = 'Le parent cumule les dépenses des sous-projets par copie de lignes (' + i.nCopyFromSub + ' ligne(s) copiée(s) depuis un sous-projet) et son work_cost correspond à ses lignes. Ne pas ajouter les sous-projets au total du parent.';
+      out.text = 'Le parent cumule les dépenses des sous-projets par copie de lignes (' + i.nCopyFromSub + ' ligne(s) copiée(s) depuis un sous-projet) et son réel en devise projet correspond à ses lignes. Ne pas ajouter les sous-projets au total du parent.';
       return out;
     }
     if (i.nCopyFromSub === 0 && i.wcSubs > TOL && near(i.wcRoot, i.sumAtRoot + i.wcSubs)) {
       out.mode = 'inclus_calcul'; out.confidence = 'élevée';
-      out.text = 'Le work_cost du parent = ses lignes + le work_cost des sous-projets, sans copie de lignes : le cumul est calculé. Ne pas ajouter les sous-projets au total du parent.';
+      out.text = 'Le réel du parent (devise projet) = ses lignes + le réel des sous-projets, sans copie de lignes : le cumul est calculé. Ne pas ajouter les sous-projets au total du parent.';
       return out;
     }
     if (i.nCopyFromSub === 0 && i.wcSubs > TOL && near(i.wcRoot, i.sumAtRoot)) {
       out.mode = 'separe'; out.confidence = 'élevée';
-      out.text = 'Le work_cost du parent ne contient que ses propres lignes : les sous-projets ne sont pas inclus. Pour un total consolidé, il faut ajouter le work_cost des sous-projets.';
+      out.text = 'Le réel du parent (devise projet) ne contient que ses propres lignes : les sous-projets ne sont pas inclus. Pour un total consolidé, il faut ajouter le réel des sous-projets.';
       return out;
     }
-    out.text = 'Les chiffres ne correspondent à aucun des trois modèles connus (écart work_cost parent − lignes parent = ' + (i.wcRoot - i.sumAtRoot).toFixed(2) + '). Aucun verdict : voir le pont ci-dessous.';
+    out.text = 'Les chiffres ne correspondent à aucun des trois modèles connus (écart réel parent − lignes parent = ' + (i.wcRoot - i.sumAtRoot).toFixed(2) + '). Aucun verdict : voir le pont ci-dessous.';
     return out;
   }
 
@@ -207,9 +207,10 @@
       var r = await io.rows('/api/now/table/pm_project?sysparm_query=' + enc('sys_idIN' + c.join(',') + '^ORDERBYsys_id') + '&sysparm_fields=sys_id,number,actual_cost_project_currency,work_cost,project_currency&sysparm_display_value=all');
       r.rows.forEach(function (x) {
         /* devise projet d'abord ; repli sur work_cost (montant natif « DEV;montant », pas la valeur convertie) quand le champ currency2 est vide */
-        var a = cur2(x.actual_cost_project_currency), via = 'actual_cost_project_currency';
-        if (!a) { a = cur2(x.work_cost); via = 'work_cost'; }
-        out[String(val(x.sys_id))] = { number: String(val(x.number)), amt: a ? a.amt : null, cur: a ? a.cur : String(val(x.project_currency)), via: a ? via : '' };
+        var a = cur2(x.actual_cost_project_currency), n = cur2(x.work_cost), via = 'actual_cost_project_currency';
+        if (!a) { a = n; via = 'work_cost'; }
+        out[String(val(x.sys_id))] = { number: String(val(x.number)), amt: a ? a.amt : null, cur: a ? a.cur : String(val(x.project_currency)), via: a ? via : '',
+          wcField: n ? n.amt : null, wcCur: n ? n.cur : '' };
       });
     }
     return out;
@@ -288,6 +289,11 @@
     });
     mode.propHint = propHint(props, mode.mode);
 
+    var alerts = [];
+    scope.projects.forEach(function (p) {
+      var x = wc[p];
+      if (x && x.via === 'actual_cost_project_currency' && x.wcField != null && x.wcCur === x.cur && !near(x.amt, x.wcField)) alerts.push({ proj: p, real: x.amt, wcField: x.wcField });
+    });
     var groups = groupBreakdowns(pl.bds, periods).map(function (g) {
       g.exp = expenseInPeriod(rl.lines, g.proj, g.start, g.end);
       return g;
@@ -299,7 +305,7 @@
       var t = String(val(r.task)); bdActual[t] = (bdActual[t] || 0) + dec(r.actual_cost_project_currency);
     });
     return {
-      ver: VER, ts: new Date().toISOString(), scope: scope, props: props, wc: wc, stats: st, mode: mode, groups: groups,
+      ver: VER, ts: new Date().toISOString(), scope: scope, props: props, wc: wc, stats: st, mode: mode, groups: groups, alerts: alerts,
       cpActual: cpActual, bdActual: bdActual, currency: w.cur || '', nLines: rl.lines.length,
       partial: rl.partial || pl.partial, hasPeriods: Object.keys(periods).length > 0
     };
@@ -390,6 +396,11 @@
       res.partial ? h('div', { cls: 'sm warn', text: '⚠ Lecture partielle (limite de ' + MAXPAGES * PAGE + ' lignes par requête atteinte) : totaux incomplets.' }) : null
     ]));
 
+    if (res.alerts && res.alerts.length) {
+      body.appendChild(h('div', { cls: 'snd-band warn' }, [h('b', { text: 'Champs de coût désynchronisés' })].concat(res.alerts.map(function (a) {
+        return h('div', { text: lab(a.proj) + ' : work_cost = ' + fm(a.wcField) + ' alors que actual_cost_project_currency = ' + fm(a.real) + '. Les deux champs sont recalculés par des mécanismes différents : l\'un n\'a pas été remis à jour (voir l\'historique d\'audit du projet).' });
+      }))));
+    }
     body.appendChild(h('h3', { text: 'Pont de réconciliation — ' + lab(root) + cur }));
     var wcRoot = res.wc[root] ? res.wc[root].amt : null;
     var rows = [
@@ -403,8 +414,9 @@
       { cells: ['Lignes négatives incluses (recall)', String(s.nNeg), s.neg] },
       { cells: ['Lignes marquées recalled', String(s.nRecalled), s.recalled] },
       { cells: ['Lignes sans cost plan', String(s.nNoPlan), s.noPlan] },
-      { cls: 'tot', cells: ['work_cost du projet (champ en cache)', '', wcRoot] },
-      { cls: 'tot', cells: ['Écart work_cost − lignes portées par le projet', '', wcRoot == null ? null : wcRoot - s.sumAt] },
+      { cls: 'tot', cells: ['Réel du projet en devise projet (actual_cost_project_currency, champ en cache)', '', wcRoot] },
+      { cls: 'tot', cells: ['Écart réel devise projet − lignes portées par le projet', '', wcRoot == null ? null : wcRoot - s.sumAt] },
+      { cells: ['work_cost (champ, montant natif ' + (res.wc[root] && res.wc[root].wcCur || '?') + ')', '', res.wc[root] ? res.wc[root].wcField : null] },
       { cells: ['Σ cost plans : réel (actual_cost_project_currency)', '', res.cpActual[root] == null ? null : res.cpActual[root]] },
       { cells: ['Σ breakdowns requirement : réel', '', res.bdActual[root] == null ? null : res.bdActual[root]] }
     ];
@@ -415,9 +427,9 @@
       body.appendChild(h('h3', { text: 'Par projet du périmètre' + cur }));
       var pr = sc.projects.map(function (p) {
         var x = st[p], w = res.wc[p];
-        return { cells: [lab(p) + (p === root ? ' (ouvert)' : ''), w ? w.amt : null, x.sumAt, x.copies, x.tasksSum, x.pending, res.cpActual[p] == null ? null : res.cpActual[p], res.bdActual[p] == null ? null : res.bdActual[p]] };
+        return { cells: [lab(p) + (p === root ? ' (ouvert)' : ''), w ? w.amt : null, w ? w.wcField : null, x.sumAt, x.copies, x.tasksSum, x.pending, res.cpActual[p] == null ? null : res.cpActual[p], res.bdActual[p] == null ? null : res.bdActual[p]] };
       });
-      body.appendChild(table(['Projet', 'work_cost', 'Lignes portées', 'dont copies', 'Lignes des tâches', 'Pending', 'CP réel', 'Breakdown réel'], pr));
+      body.appendChild(table(['Projet', 'Réel (devise projet)', 'work_cost (champ)', 'Lignes portées', 'dont copies', 'Lignes des tâches', 'Pending', 'CP réel', 'Breakdown réel'], pr));
     }
 
     var tit = h('h3', null, [document.createTextNode('Breakdowns par période et type de dépense '), h('span', { cls: 'beta', text: 'BÊTA' })]);
