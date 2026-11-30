@@ -110,7 +110,11 @@ resource_allocation_daily?sysparm_query=allocation.resource_assignment.top_task=
 - **Reste non vérifié** : le cas parent + sous-projets avec expense lines non copiées (mode `separe` ou `inclus_calcul`, vérifié seulement en simulation) ; sous-projets imbriqués sur plusieurs niveaux ; lecture de `sys_properties` avec le compte de l'instance cliente ; volume sur un gros projet (limite 40 pages × 500, lecture partielle signalée) ; une ligne `task` par période ou une par `expense_type` (observé : une par période et par type, M09 capex et opex séparés).
 - Voir le doc de projet `sn-sous-projets-cout-rollup.md` pour les hypothèses et le plan de vérification sur l'instance.
 
-## Version courante : v2026-11-30.4 (tâches d'un sous-projet)
+## Version courante : v2026-11-30.5 (réconciliation : lecture simplifiée)
+- Arbre : le bouton rouge ↗ au survol est remplacé par une icône 🔗 toujours visible avant le numéro (projets et tâches, UI classique).
+- Réconciliation : les projets parents du projet ouvert sont affichés (gris, badge « parent »), exclus des totaux ; en-tête à 3 niveaux (Planifié / Réalisé → table → détail) ; plus de cumul ni de somme pour les champs actual_cost_project_currency / work_cost ; Écart = A − B sur deux colonnes choisies (listes déroulantes, défaut Σ EX − actual_cost_project_currency ; mesures ex, cp, ac, wc, ra, rr portées par data-* sur chaque ligne ; `snfusRecGap()`).
+
+## Version précédente : v2026-11-30.4 (tâches d'un sous-projet)
 - Piège confirmé sur l'instance : une tâche d'un sous-projet a `top_task` = projet **racine** (pas le sous-projet) et `sub_tree_root` = le sous-projet. Charger les tâches avec `top_task=<id>^ORsub_tree_root=<id>` ; avec `top_task` seul, un sous-projet ouvert n'avait aucune tâche (arbre et réconciliation vides). Vérifié sur SC_HIER (PRJ0010461 + tâche) et SC_test_ALM (PRJ0010357 : 5 projets, 9 tâches imbriquées).
 
 ## Version précédente : v2026-11-30.3 (ancêtres du projet ouvert)
