@@ -164,7 +164,10 @@ Script de diagnostic à lancer dans la console :
 - **Purge jsDelivr** : `https://purge.jsdelivr.net/gh/sandraponard-lgtm/sn-bookmarklet@main/sn-user-resources.js` (ou épingler un commit : `@<sha>`).
 - Versions propres à ce fichier (`vAAAA-MM-JJ.N`, affichée dans l'en-tête).
 
-## Version courante : v2026-11-30.3 (alerte d'écart time cards : absences non comptées)
+## Version courante : v2026-11-30.4 (en-tête sur une ligne)
+- v2026-11-30.4 : l'en-tête (titre, recherche, période, dates, boutons) tient sur **une seule ligne** et le bouton de fermeture reste en haut à droite : champs et boutons plus compacts, recherche extensible (110–260 px), texte « Mode : … » en fin de ligne tronqué avec points de suspension (texte complet au survol). Sous 1180 px de large, l'en-tête repasse sur plusieurs lignes (le texte de mode passe alors sur sa propre ligne).
+
+## v2026-11-30.3 (alerte d'écart time cards : absences non comptées)
 - v2026-11-30.3 : l'alerte « Écart time cards approuvées / heures réelles des allocations (semaines entières) » ne compte plus que les time cards **avec projet ou tâche** (`top_taskISNOTEMPTY^ORtaskISNOTEMPTY`, nouvelle stats `tcP` groupée par état) : les time cards sans projet ni tâche (absences, OOO) n'ont pas de réel d'allocation en face. Leur total approuvé est rappelé dans le texte de l'alerte (« … hors projet (absences…) non comptées »). Même cause que le faux écart des semaines d'absence corrigé en v2026-11-30.1. Les compteurs d'états (Pending, Submitted, Rejected, Recalled) continuent de compter toutes les time cards.
 
 ## v2026-11-30.2 (infobulles « i » sur les colonnes calculées)

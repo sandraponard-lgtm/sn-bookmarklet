@@ -2,7 +2,7 @@
  * Source lisible ; le fichier servi est sn-user-resources.js (minifié : npm run build ou voir CONTEXT.md). */
 (function () {
   'use strict';
-  var VER = 'v2026-11-30.3';
+  var VER = 'v2026-11-30.4';
   var ID = 'snus-overlay', CSSID = 'snus-style', LS = 'snus.v1';
   var old = document.getElementById(ID);
   if (old) { old._close && old._close(); return; }
@@ -777,7 +777,7 @@
       catch (e) { if (S.tab === tab.k) errBox(e, function () { delete S.cache[key]; renderTab(tab); }); return; }
     }
     if (S.tab !== tab.k || !S.data || ld.uid !== S.uid) return;
-    main.textContent = ''; DRAW[tab.k](main, ld); mode.textContent = 'Mode : ' + modeUsed + (fallbackWhy ? ' (' + fallbackWhy + ')' : '') + ' · ' + REQ + ' requêtes cumulées';
+    main.textContent = ''; DRAW[tab.k](main, ld); mode.textContent = 'Mode : ' + modeUsed + (fallbackWhy ? ' (' + fallbackWhy + ')' : '') + ' · ' + REQ + ' requêtes cumulées'; mode.title = mode.textContent;
   }
 
   /* ---------- Coque : overlay, barre du haut, onglets ---------- */
@@ -785,7 +785,11 @@
     '#snus-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:rgba(9,14,52,.40);backdrop-filter:blur(4px);padding:16px}',
     '#snus-overlay *{box-sizing:border-box}',
     '#snus-win{margin:auto;width:90vw;height:90vh;display:flex;flex-direction:column;background:#fff;border:1px solid #E5E7EB;border-radius:12px;box-shadow:0 25px 50px -12px rgba(9,14,52,.25);overflow:hidden;color:#1F2937;font-size:13px}',
-    '#snus-top{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid #E5E7EB;flex-wrap:wrap}',
+    '#snus-top{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid #E5E7EB;flex-wrap:nowrap}',
+    '#snus-top>*{flex-shrink:0;white-space:nowrap}#snus-top .fld,#snus-top .btn{padding:5px 9px;font-size:12px}#snus-top input[type=date]{width:128px}',
+    '#snus-top>input[type=text],#snus-top>input:not([type]){flex:1 1 150px;min-width:110px;max-width:260px}',
+    '#snus-top>#snus-mode{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}',
+    '@media (max-width:1180px){#snus-top{flex-wrap:wrap}#snus-top>#snus-mode{flex:1 1 100%;text-align:left}}',
     '#snus-top h2{margin:0;font-size:15px;font-weight:700;color:#090E34}',
     '.ver{font-size:11px;color:#6B7280;font-weight:400;margin-left:6px}',
     '.fld{padding:7px 10px;border:1px solid #D1D5DB;border-radius:8px;font:inherit;background:#fff;color:#374151;outline:none}',
@@ -794,7 +798,7 @@
     '.btn.sec{background:#fff;color:#374151;border-color:#D1D5DB}.btn.sec:hover{background:#F3F4F6}.btn.on{background:#EEF2FF;color:#3758F9;border-color:#3758F9}',
     '.sp{flex:1}',
     '#snus-overlay :focus-visible{outline:2px solid #3758F9;outline-offset:2px}',
-    '#snus-close{width:32px;height:32px;border-radius:8px;border:1px solid #E5E7EB;background:#F3F4F6;color:#6B7280;cursor:pointer;font-size:16px}#snus-close:hover{background:#FEF2F2;color:#DC2626;border-color:#FECACA}',
+    '#snus-close{margin-left:auto;width:30px;height:30px;border-radius:8px;border:1px solid #E5E7EB;background:#F3F4F6;color:#6B7280;cursor:pointer;font-size:16px}#snus-close:hover{background:#FEF2F2;color:#DC2626;border-color:#FECACA}',
     '#snus-mode{font-size:11px;color:#6B7280}',
     '#snus-tabs{display:flex;gap:4px;padding:8px 16px;background:#F9FAFB;border-bottom:1px solid #E5E7EB;flex-wrap:wrap}',
     '.tab{padding:5px 12px;border-radius:9999px;border:1px solid #E5E7EB;background:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:#374151}.tab:hover{background:#F3F4F6}.tab.act{color:#fff;border-color:transparent}',
@@ -830,7 +834,7 @@
 
   var st = h('style', { id: CSSID }); st.textContent = CSS;
   var ov = h('div', { id: ID }), win = h('div', { id: 'snus-win', role: 'dialog', 'aria-label': 'Utilisateur : charge et time cards' });
-  var inp = h('input', { cls: 'fld', placeholder: 'Nom, e-mail ou sys_id', style: 'min-width:240px' });
+  var inp = h('input', { cls: 'fld', placeholder: 'Nom, e-mail ou sys_id' });
   var preset = h('select', { cls: 'fld', onchange: function () { P.preset = preset.value; save(); syncDates(); if (P.preset !== 'custom') refresh(false); } },
     [['cur', 'Mois courant'], ['prev', 'Mois précédent'], ['q', 'Trimestre'], ['y', 'Année civile'], ['custom', 'Personnalisé']].map(function (x) { return h('option', { value: x[0], text: x[1] }); }));
   var dFrom = h('input', { type: 'date', cls: 'fld', onchange: function () { P.from = dFrom.value; P.preset = 'custom'; preset.value = 'custom'; save(); refresh(false); } });
@@ -848,7 +852,7 @@
     bCost.textContent = P.costs ? 'Coûts : oui' : 'Coûts : non'; bCost.className = 'btn sec' + (P.costs ? ' on' : '');
     bForce.textContent = P.force ? 'Ligne à ligne : forcé' : 'Forcer ligne à ligne'; bForce.className = 'btn sec' + (P.force ? ' on' : '');
   }
-  win.appendChild(h('div', { id: 'snus-top' }, [h('h2', null, [h('span', { text: 'Utilisateur' }), h('span', { cls: 'ver', text: VER })]), inp, bLoad, preset, dFrom, dTo, bUnit, bCost, bRe, bForce, h('span', { cls: 'sp' }), mode,
+  win.appendChild(h('div', { id: 'snus-top' }, [h('h2', null, [h('span', { text: 'Utilisateur' }), h('span', { cls: 'ver', text: VER })]), inp, bLoad, preset, dFrom, dTo, bUnit, bCost, bRe, bForce, mode,
     h('button', { id: 'snus-close', title: 'Fermer (Échap)', 'aria-label': 'Fermer', text: '✕', onclick: close })]));
   win.appendChild(tabs); win.appendChild(main); ov.appendChild(win);
   document.head.appendChild(st); document.body.appendChild(ov);
@@ -870,7 +874,7 @@
     main.appendChild(h('div', { cls: 'err-box' }, [h('div', { text: (e.status === 403 ? 'Accès refusé (ACL) ' : '') + e.message + (e.status ? ' [' + e.status + ']' : '') }), h('button', { cls: 'btn', style: 'margin-top:8px', text: 'Réessayer', onclick: retry })]));
   }
   function render() {
-    drawTabs(); mode.textContent = S.data ? 'Mode : ' + modeUsed + (fallbackWhy ? ' (' + fallbackWhy + ')' : '') + ' · ' + S.data.req + ' requêtes · ' + S.data.ms + ' ms' : '';
+    drawTabs(); mode.textContent = S.data ? 'Mode : ' + modeUsed + (fallbackWhy ? ' (' + fallbackWhy + ')' : '') + ' · ' + S.data.req + ' requêtes · ' + S.data.ms + ' ms' : ''; mode.title = mode.textContent;
     main.textContent = '';
     if (!S.data) return;
     var tab = TABS.filter(function (x) { return x.k === S.tab; })[0] || TABS[0];
