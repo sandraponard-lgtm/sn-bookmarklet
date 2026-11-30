@@ -2,7 +2,7 @@
  * Source lisible ; le fichier servi est sn-user-resources.js (minifié : npm run build ou voir CONTEXT.md). */
 (function () {
   'use strict';
-  var VER = 'v2026-11-30.2';
+  var VER = 'v2026-11-30.3';
   var ID = 'snus-overlay', CSSID = 'snus-style', LS = 'snus.v1';
   var old = document.getElementById(ID);
   if (old) { old._close && old._close(); return; }
@@ -190,7 +190,8 @@
       agg('resource_allocation_daily', U + '^date>=' + wkF + '^date<=' + wkT + '^top_taskISNOTEMPTY', { sum: ['actual_hours'] }),
       agg('time_card', U + '^week_starts_on>=' + wkF + '^week_starts_on<=' + per.t, { sum: ['total'], group: ['state'] }),
       agg('resource_aggregate_monthly', U + '^month_starts_on>=' + moF + '^month_starts_on<=' + per.t, { sum: ['hours'], group: ['month_starts_on', 'category'] }),
-      agg('resource_aggregate_weekly', U + '^week_starts_on>=' + wkF + '^week_starts_on<=' + per.t, {})
+      agg('resource_aggregate_weekly', U + '^week_starts_on>=' + wkF + '^week_starts_on<=' + per.t, {}),
+      agg('time_card', U + '^week_starts_on>=' + wkF + '^week_starts_on<=' + per.t + '^top_taskISNOTEMPTY^ORtaskISNOTEMPTY', { sum: ['total'], group: ['state'] })
     ]);
     var u = res[0].j.result || {};
     var groups = (res[1].j.result || []).map(function (x) { return dv(x.group); }).filter(Boolean);
@@ -200,7 +201,7 @@
       user: { name: dv(u.name), login: sv(u.user_name), email: sv(u.email), title: sv(u.title), manager: dv(u.manager), dept: dv(u.department), active: sv(u.active) },
       groups: groups, roles: Object.keys(roles),
       cnt: { ra: res[2].rows.length, rl: tot(res[3], 'count'), rad: tot(res[4], 'count'), tc: tot(res[6], 'count'), ag: tot(res[7], 'count') + tot(res[8], 'count') },
-      rad: res[4], radActWk: tot(res[5], 'actual_hours'), tc: res[6], aggM: res[7], per: per,
+      rad: res[4], radActWk: tot(res[5], 'actual_hours'), tc: res[6], tcP: res[9], aggM: res[7], per: per,
       ms: Math.round(performance.now() - t0), req: REQ - r0
     };
     console.debug('[snus] aperçu : ' + d.req + ' requêtes, ' + d.ms + ' ms, mode ' + modeUsed);
@@ -333,8 +334,9 @@
     [['Rejected', 'rejetée(s)', 'err'], ['Pending', 'en attente de soumission (Pending)', 'warn'], ['Submitted', 'soumise(s), en attente d’approbation', 'warn'], ['Recalled', 'rappelée(s)', 'warn']].forEach(function (s) {
       if (st[s[0]] && st[s[0]].count) A.push([s[2], st[s[0]].count + ' time card(s) ' + s[1] + ' (' + fH(st[s[0]].sum.total) + ')']);
     });
-    var appr = (st.Approved ? st.Approved.sum.total : 0) + (st.Processed ? st.Processed.sum.total : 0);
-    if (Math.abs(appr - d.radActWk) > 0.005 && (appr || d.radActWk)) A.push(['warn', 'Écart time cards approuvées / heures réelles des allocations (semaines entières) : ' + fH(appr) + ' vs ' + fH(d.radActWk)]);
+    function apprOf(L) { var a = 0; L.forEach(function (x) { if (x.g.state === 'Approved' || x.g.state === 'Processed') a += x.sum.total; }); return a; }
+    var appr = apprOf(d.tcP), apprAll = apprOf(d.tc), noPrj = apprAll - appr;
+    if (Math.abs(appr - d.radActWk) > 0.005 && (appr || d.radActWk)) A.push(['warn', 'Écart time cards approuvées (avec projet ou tâche) / heures réelles des allocations (semaines entières) : ' + fH(appr) + ' vs ' + fH(d.radActWk) + (noPrj > 0.005 ? ' · ' + fH(noPrj) + ' de time cards approuvées hors projet (absences…) non comptées' : '')]);
     return A;
   }
 

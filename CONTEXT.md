@@ -164,7 +164,10 @@ Script de diagnostic à lancer dans la console :
 - **Purge jsDelivr** : `https://purge.jsdelivr.net/gh/sandraponard-lgtm/sn-bookmarklet@main/sn-user-resources.js` (ou épingler un commit : `@<sha>`).
 - Versions propres à ce fichier (`vAAAA-MM-JJ.N`, affichée dans l'en-tête).
 
-## Version courante : v2026-11-30.2 (infobulles « i » sur les colonnes calculées)
+## Version courante : v2026-11-30.3 (alerte d'écart time cards : absences non comptées)
+- v2026-11-30.3 : l'alerte « Écart time cards approuvées / heures réelles des allocations (semaines entières) » ne compte plus que les time cards **avec projet ou tâche** (`top_taskISNOTEMPTY^ORtaskISNOTEMPTY`, nouvelle stats `tcP` groupée par état) : les time cards sans projet ni tâche (absences, OOO) n'ont pas de réel d'allocation en face. Leur total approuvé est rappelé dans le texte de l'alerte (« … hors projet (absences…) non comptées »). Même cause que le faux écart des semaines d'absence corrigé en v2026-11-30.1. Les compteurs d'états (Pending, Submitted, Rejected, Recalled) continuent de compter toutes les time cards.
+
+## v2026-11-30.2 (infobulles « i » sur les colonnes calculées)
 - v2026-11-30.2 : petit « i » dans les en-têtes de colonnes et les tuiles de la vue d'ensemble ; au survol, explication de la façon dont le chiffre est obtenu (champ source, formule, catégories d'agrégats, exclusion du réel sans projet, unité h / j). Textes dans le dictionnaire `TIPS` (clé `<nom du tableau>|<libellé sans unité>`), appliqués par `dtable` via `tipOf()` ; `c.tip` dans la définition d'une colonne prime (colonnes de périodes des Allocations). Les exports Copier / CSV ne sont pas modifiés. Quand une colonne ou une formule change, mettre à jour `TIPS` dans le même commit.
 
 ## v2026-11-30.1 (time cards sans projet = hors projet, plus d'écart)
