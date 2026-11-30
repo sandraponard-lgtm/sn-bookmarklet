@@ -164,7 +164,11 @@ Script de diagnostic à lancer dans la console :
 - **Purge jsDelivr** : `https://purge.jsdelivr.net/gh/sandraponard-lgtm/sn-bookmarklet@main/sn-user-resources.js` (ou épingler un commit : `@<sha>`).
 - Versions propres à ce fichier (`vAAAA-MM-JJ.N`, affichée dans l'en-tête).
 
-## Version courante : v2026-11-30.4 (en-tête sur une ligne)
+## Version courante : v2026-11-30.5 (bouton « Détail » par ligne + infobulles « i » personnalisées)
+- v2026-11-30.5 : **détail quotidien** des Allocations et des Time cards : une colonne **Détail** avec un bouton sur chaque ligne du tableau (remplace la liste de choix) ; le résultat s'affiche dans la carte « Détail quotidien : <libellé> » sous le tableau (défilement automatique) ; bouton « Toutes les allocations » / « Toutes les time cards » pour tout charger. Option `rowAction` de `dtable` (colonne ajoutée hors `cols`, donc absente des exports Copier / CSV ; ligne active en surbrillance).
+- **Infobulles « i »** : le survol natif (`title`) ne s'affichait pas sur l'instance cliente ; remplacé par une bulle JS (`#snus-tip`, position fixe dans la fenêtre) : survol ou focus clavier = affichage, clic = épingle (clic ailleurs, défilement ou 2ᵉ clic = ferme). Textes toujours dans `TIPS`.
+
+## v2026-11-30.4 (en-tête sur une ligne)
 - v2026-11-30.4 : l'en-tête (titre, recherche, période, dates, boutons) tient sur **une seule ligne** et le bouton de fermeture reste en haut à droite : champs et boutons plus compacts, recherche extensible (110–260 px), texte « Mode : … » en fin de ligne tronqué avec points de suspension (texte complet au survol). Sous 1180 px de large, l'en-tête repasse sur plusieurs lignes (le texte de mode passe alors sur sa propre ligne).
 
 ## v2026-11-30.3 (alerte d'écart time cards : absences non comptées)
