@@ -118,3 +118,9 @@ test('listes d\'identifiants découpées en lots de 150', async () => {
   const radCalls = io.calls.filter(u => u.includes('/stats/resource_allocation_daily') && u.includes('group_by'));
   assert.strictEqual(radCalls.length, 3);                // 401 ids -> 3 lots
 });
+
+test('JH natifs : l\'arrondi par ligne (20,05 pour 160 h) n\'est pas un écart ; un vrai écart est signalé', () => {
+  assert.strictEqual(R.HPD, 8);
+  assert.strictEqual(R.nativeJhGap({ n: 85, h: 160, jh: 20.05 }), false);   // 40 lignes à 1,75 h arrondies à 0,22
+  assert.strictEqual(R.nativeJhGap({ n: 85, h: 160, jh: 22.86 }), true);    // calendrier à 7 h par jour
+});

@@ -12,7 +12,7 @@
 (function () {
   'use strict';
   var VER = 'v2026-12-01.2';
-  var PAGE = 500, MAXPAGES = 40, CHUNK = 150, TOL = 0.01;
+  var PAGE = 500, MAXPAGES = 40, CHUNK = 150, TOL = 0.01, HPD = 8;
   var ID = 'snfus-res-overlay', CSSID = 'snfus-res-style';
   var SUMF = ['hours', 'actual_hours', 'man_days', 'actual_man_days', 'allocated_cost', 'actual_cost'];
   var RADQ = '^allocation.resource_assignment.assignment_type=user';
@@ -184,7 +184,10 @@
       checks: checks, mode: rad.mode, partial: rad.partial || as.partial };
   }
 
-  var API = { buildScope: buildScope, normAssign: normAssign, fromSums: fromSums, loadAssignments: loadAssignments, loadRad: loadRad,
+  /* man_days est arrondi à 2 décimales par ligne quotidienne : l'écart avec heures / 8 peut atteindre 0,005 JH par ligne. */
+  function nativeJhGap(m) { return Math.abs(m.jh - m.h / HPD) > 0.005 * m.n + TOL; }
+
+  var API = { nativeJhGap: nativeJhGap, HPD: HPD, buildScope: buildScope, normAssign: normAssign, fromSums: fromSums, loadAssignments: loadAssignments, loadRad: loadRad,
     analyze: analyze, VER: VER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   if (typeof document === 'undefined') return;
@@ -254,7 +257,7 @@
     var sc = res.scope, unit = getUnit(), U = unit === 'jh' ? 'JH' : 'h';
     var lab = function (id) { return sc.label[id] || id.slice(0, 8); };
     var nm = function (id) { return res.names[id] || (id ? id.slice(0, 8) : '(sans nom)'); };
-    var vh = function (m) { return unit === 'jh' ? m.jh : m.h; }, va = function (m) { return unit === 'jh' ? m.ajh : m.ah; };
+    var vh = function (m) { return unit === 'jh' ? m.h / HPD : m.h; }, va = function (m) { return unit === 'jh' ? m.ah / HPD : m.ah; };
     var t = res.total;
 
     /* Synthèse */
@@ -273,6 +276,7 @@
     if (res.groups.length) warn.push(res.groups.length + ' assignation(s) de groupe (' + res.groups.map(function (a) { return a.number + ' ' + a.group; }).join(', ') + ') : non additionnées, l\'allocation d\'un groupe est le cumul de ses membres.');
     if (res.orphan.n) warn.push(res.orphan.n + ' ligne(s) dont la tâche n\'est pas dans la hiérarchie chargée (' + fm(res.orphan.h) + ' h) : exclues.');
     var ag = res.checks.agg;
+    if (nativeJhGap(t)) warn.push('Jours-homme natifs (man_days) : ' + fm(t.jh) + ' JH contre ' + fm(t.h / HPD) + ' JH (heures / 8), écart supérieur à l\'arrondi par ligne : calendrier de la ressource différent de 8 h par jour ? Les JH affichés restent heures / 8.');
     if (ag) {
       var d1 = ag.radAlloc - ag.alloc, d2 = ag.radActual - ag.actual;
       if (Math.abs(d1) > TOL || Math.abs(d2) > TOL) warn.push('Écart avec les agrégats mensuels (projet racine) : alloué ' + fm(ag.radAlloc) + ' h vs ' + fm(ag.alloc) + ' h, réel ' + fm(ag.radActual) + ' h vs ' + fm(ag.actual) + ' h (jobs d\'agrégation en retard ?).');
@@ -300,7 +304,7 @@
       order.push({ id: p, depth: depth });
       sc.projects.filter(function (q) { return q !== p && sc.parentOf[q] === p; }).forEach(function (q) { walk(q, depth + 1); });
     })(sc.root, 0);
-    var HEAD = ['Projet / ressource', 'Assigné', 'Alloué (' + U + ')', 'Réel (' + U + ')', 'Réel / alloué', 'Coût alloué', 'Coût réel', 'JH alloués'];
+    var HEAD = ['Projet / ressource', 'Assigné', 'Alloué (' + U + ')', 'Réel (' + U + ')', 'Réel / alloué', 'Coût alloué', 'Coût réel', 'JH alloués (h / 8)'];
     var tb = h('tbody');
     var rowsOut = [];
     order.forEach(function (o, i) {
@@ -320,7 +324,7 @@
         document.createTextNode(' ' + lab(o.id) + (o.id === sc.root ? ' (ouvert)' : ''))
       ]);
       tr.appendChild(first);
-      [''].concat([vh(sum), va(sum), sum.h ? (sum.ah / sum.h * 100) : null, sum.c, sum.ac, sum.jh]).forEach(function (c, k) {
+      [''].concat([vh(sum), va(sum), sum.h ? (sum.ah / sum.h * 100) : null, sum.c, sum.ac, sum.h / HPD]).forEach(function (c, k) {
         tr.appendChild(h('td', { cls: 'n', text: k === 0 ? '' : (k === 3 ? (c == null ? '—' : fm(c) + ' %') : fm(c)) }));
       });
       tb.appendChild(tr);
@@ -331,7 +335,7 @@
         ur.appendChild(h('td', { style: 'padding-left:' + (8 + o.depth * 16 + 22) + 'px' }, [
           link('sn_plng_att_core_resource_assignment', 'user_resource=' + u.id, nm(u.id))
         ]));
-        [efforts(u.id, o.id), fm(vh(um)), fm(va(um)), um.h ? fm(um.ah / um.h * 100) + ' %' : '—', fm(um.c), fm(um.ac), fm(um.jh)].forEach(function (c, k) {
+        [efforts(u.id, o.id), fm(vh(um)), fm(va(um)), um.h ? fm(um.ah / um.h * 100) + ' %' : '—', fm(um.c), fm(um.ac), fm(um.h / HPD)].forEach(function (c, k) {
           ur.appendChild(h('td', { cls: k === 0 ? '' : 'n', text: c }));
         });
         tb.appendChild(ur);
