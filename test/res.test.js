@@ -32,6 +32,10 @@ function makeIO(d) {
     async stats(url) {
       calls.push(url);
       if (d.failStats && url.includes('resource_allocation_daily') && url.includes('group_by')) throw new Error('HTTP 400');
+      if (url.includes('resource_aggregate_monthly') && url.includes('group_by')) {
+        if (url.includes('userIN')) { if (d.failGlob) throw new Error('HTTP 403'); return d.aggGlob || []; }
+        return d.aggProj || [];
+      }
       if (url.includes('resource_aggregate_monthly')) return { stats: { sum: { hours: url.includes('project_allocated') ? d.aggAlloc : d.aggActual } } };
       if (url.includes('taskISEMPTY')) return { stats: { count: String(d.noTask || 0), sum: { hours: String(d.noTaskH || 0) } } };
       return d.rad || [];
@@ -123,4 +127,57 @@ test('JH natifs : l\'arrondi par ligne (20,05 pour 160 h) n\'est pas un écart ;
   assert.strictEqual(R.HPD, 8);
   assert.strictEqual(R.nativeJhGap({ n: 85, h: 160, jh: 20.05 }), false);   // 40 lignes à 1,75 h arrondies à 0,22
   assert.strictEqual(R.nativeJhGap({ n: 85, h: 160, jh: 22.86 }), true);    // calendrier à 7 h par jour
+});
+
+/* ---- Lot 2 : vue mensuelle ---- */
+const ag = (user, month, cat, h) => ({ groupby_fields: [{ field: 'user', value: user }, { field: 'month_starts_on', value: month + '-01' }, { field: 'category', value: cat }], stats: { sum: { hours: String(h) } } });
+const withMonthly = () => {
+  const d = base();
+  d.aggProj = [ag('U1', '2026-11', 'project_allocated', 39.75), ag('U1', '2026-11', 'project_actual', 4), ag('U1', '2026-12', 'project_allocated', 43),
+    ag('U2', '2026-12', 'project_allocated', 80), ag('U2', '2026-12', 'project_actual', 40), ag('U9', '2026-12', 'project_allocated', 0)];
+  d.aggGlob = [ag('U1', '2026-11', 'capacity', 168), ag('U1', '2026-11', 'project_allocated', 39.75), ag('U1', '2026-12', 'capacity', 184), ag('U1', '2026-12', 'project_allocated', 47.75),
+    ag('U2', '2026-12', 'capacity', 184), ag('U2', '2026-12', 'project_allocated', 85), ag('U2', '2026-12', 'non_project_time', 8)];
+  return d;
+};
+
+test('mois : part du projet (agrégats du projet racine) et charge globale par personne', async () => {
+  const res = await R.analyze(nodes(), makeIO(withMonthly()));
+  const mo = res.monthly;
+  assert.deepStrictEqual(mo.months, ['2026-11', '2026-12']);
+  assert.strictEqual(mo.source, 'agrégats mensuels du projet');
+  assert.deepStrictEqual(mo.proj.U1['2026-11'], { h: 39.75, ah: 4 });
+  assert.strictEqual(mo.proj.U9, undefined);                       // utilisateur sans ligne dans le périmètre : ignoré
+  assert.deepStrictEqual(mo.glob.U2['2026-12'], { cap: 184, alloc: 93, act: 0 });   // alloué projet + hors projet
+  assert.strictEqual(R.overloads(mo).length, 0);
+});
+
+test('surallocation : charge globale > capacité sur un mois où la personne est allouée au projet', async () => {
+  const d = withMonthly();
+  d.aggGlob.push(ag('U2', '2026-12', 'non_project_time', 120));    // 85 + 8 + 120 = 213 h pour 184 h de capacité
+  const res = await R.analyze(nodes(), makeIO(d));
+  const ov = R.overloads(res.monthly);
+  assert.strictEqual(ov.length, 1);
+  assert.strictEqual(ov[0].user, 'U2');
+  assert.ok(Math.abs(ov[0].rate - 213 / 184) < 1e-9);
+});
+
+test('projet ouvert non racine : part du projet lue sur les allocations quotidiennes', async () => {
+  const n = nodes(); n.A = { sys_id: 'A', number: 'PRJ_ANC', isProject: true, isAnc: true };
+  const d = withMonthly();
+  d.resource_allocation_daily = [
+    { user: f('U1'), date: f('2026-11-03'), hours: f(2), actual_hours: f(2) }, { user: f('U1'), date: f('2026-11-04'), hours: f(1.75), actual_hours: f(0) },
+    { user: f('U1'), date: f('2026-12-01'), hours: f(2), actual_hours: f(0) }];
+  const res = await R.analyze(n, makeIO(d));
+  assert.strictEqual(res.monthly.source, 'allocations quotidiennes');
+  assert.deepStrictEqual(res.monthly.proj.U1['2026-11'], { h: 3.75, ah: 2 });
+  assert.deepStrictEqual(res.monthly.months, ['2026-11', '2026-12']);
+});
+
+test('charge globale illisible : la vue projet reste disponible, l\'erreur est signalée', async () => {
+  const d = withMonthly(); d.failGlob = true;
+  const res = await R.analyze(nodes(), makeIO(d));
+  assert.strictEqual(res.monthly.glob, null);
+  assert.ok(res.monthly.globError.includes('403'));
+  assert.deepStrictEqual(res.monthly.months, ['2026-11', '2026-12']);
+  assert.strictEqual(R.overloads(res.monthly).length, 0);
 });

@@ -11,10 +11,11 @@
  *  - seules les assignations de type `user` sont additionnées : l'allocation d'un groupe est le cumul de ses enfants. */
 (function () {
   'use strict';
-  var VER = 'v2026-12-01.2';
+  var VER = 'v2026-12-01.3';
   var PAGE = 500, MAXPAGES = 40, CHUNK = 150, TOL = 0.01, HPD = 8;
   var ID = 'snfus-res-overlay', CSSID = 'snfus-res-style';
   var SUMF = ['hours', 'actual_hours', 'man_days', 'actual_man_days', 'allocated_cost', 'actual_cost'];
+  var CATS_G = ['capacity', 'project_allocated', 'non_project_time', 'project_actual'];
   var RADQ = '^allocation.resource_assignment.assignment_type=user';
 
   /* ---------- Lecture des valeurs de l'API ---------- */
@@ -149,6 +150,66 @@
     return out;
   }
 
+  /* ---------- Vue mensuelle : part du projet et charge globale de chaque ressource ----------
+   * Part du projet : agrégats mensuels de la tête de hiérarchie (task = racine) ; si le projet ouvert n'est pas la tête,
+   * repli sur les allocations quotidiennes agrégées en JS. Charge globale : agrégats mensuels de la personne, tous projets
+   * (capacity ; project_allocated + non_project_time = alloué ; availability = capacité − alloué, non utilisée). */
+  function mkey(v) { return String(v || '').slice(0, 7); }
+  function gf(g) { var f = {}; (g.groupby_fields || []).forEach(function (x) { f[x.field] = x.value; }); return f; }
+  function sumH(g) { return num(g.stats && g.stats.sum && g.stats.sum.hours); }
+  async function loadMonthly(io, sc, users) {
+    var inSet = {}; users.forEach(function (u) { inSet[u] = true; });
+    var proj = {}, source, partial = false;
+    function pput(u, m, k, v) { if (!inSet[u] || !m) return; var o = ((proj[u] = proj[u] || {})[m] = proj[u][m] || { h: 0, ah: 0 }); o[k] += v; }
+    if (!sc.hasAnc) {
+      source = 'agrégats mensuels du projet';
+      var res = await io.stats('/api/now/stats/resource_aggregate_monthly?sysparm_query=' + enc('task=' + sc.root + '^categoryINproject_allocated,project_actual') +
+        '&sysparm_sum_fields=hours&sysparm_group_by=user,month_starts_on,category');
+      if (!Array.isArray(res)) throw new Error('réponse stats inattendue');
+      res.forEach(function (g) { var f = gf(g); pput(String(f.user), mkey(f.month_starts_on), f.category === 'project_actual' ? 'ah' : 'h', sumH(g)); });
+    } else {
+      source = 'allocations quotidiennes';
+      for (var c of chunks(sc.ids, CHUNK)) {
+        var r = await io.rows('/api/now/table/resource_allocation_daily?sysparm_query=' + enc('taskIN' + c.join(',') + RADQ + '^ORDERBYsys_id') +
+          '&sysparm_fields=user,date,hours,actual_hours&sysparm_display_value=all');
+        partial = partial || r.partial;
+        r.rows.forEach(function (x) { var u = String(val(x.user)), m = mkey(val(x.date)); pput(u, m, 'h', num(val(x.hours))); pput(u, m, 'ah', num(val(x.actual_hours))); });
+      }
+    }
+    var mset = {};
+    Object.keys(proj).forEach(function (u) { Object.keys(proj[u]).forEach(function (m) { if (proj[u][m].h || proj[u][m].ah) mset[m] = true; }); });
+    var months = Object.keys(mset).sort(), glob = null, globError = '';
+    if (months.length) {
+      glob = {};
+      try {
+        for (var c2 of chunks(users, CHUNK)) {
+          var gr = await io.stats('/api/now/stats/resource_aggregate_monthly?sysparm_query=' +
+            enc('userIN' + c2.join(',') + '^month_starts_on>=' + months[0] + '-01^month_starts_on<=' + months[months.length - 1] + '-01^categoryIN' + CATS_G.join(',')) +
+            '&sysparm_sum_fields=hours&sysparm_group_by=user,month_starts_on,category');
+          if (!Array.isArray(gr)) throw new Error('réponse stats inattendue');
+          gr.forEach(function (g) {
+            var f = gf(g), u = String(f.user), m = mkey(f.month_starts_on), o = ((glob[u] = glob[u] || {})[m] = glob[u][m] || { cap: 0, alloc: 0, act: 0 }), v = sumH(g);
+            if (f.category === 'capacity') o.cap += v; else if (f.category === 'project_actual') o.act += v; else o.alloc += v;
+          });
+        }
+      } catch (e) { glob = null; globError = e && e.message ? e.message : String(e); }
+    }
+    return { months: months, proj: proj, glob: glob, globError: globError, source: source, partial: partial };
+  }
+
+  /* Surallocation : mois où la charge globale (alloué + hors projet) dépasse la capacité, pour une personne allouée à ce projet ce mois-là. */
+  function overloads(mo) {
+    var out = [];
+    if (!mo || !mo.glob) return out;
+    Object.keys(mo.glob).forEach(function (u) {
+      Object.keys(mo.glob[u]).sort().forEach(function (m) {
+        var g = mo.glob[u][m];
+        if (g.cap > 0 && g.alloc > g.cap + TOL && mo.proj[u] && mo.proj[u][m] && mo.proj[u][m].h > 0) out.push({ user: u, month: m, rate: g.alloc / g.cap, alloc: g.alloc, cap: g.cap });
+      });
+    });
+    return out;
+  }
+
   /* ---------- Analyse ---------- */
   async function analyze(nodes, io, opts) {
     var sc = buildScope(nodes);
@@ -179,15 +240,18 @@
     });
     io.status('Contrôles…');
     var checks = await loadChecks(io, sc, total);
+    io.status('Vue mensuelle…');
+    var monthly = null, monthlyError = '';
+    try { monthly = await loadMonthly(io, sc, Object.keys(byUser)); } catch (e) { monthlyError = e && e.message ? e.message : String(e); }
     return { ver: VER, ts: new Date().toISOString(), scope: sc, names: names, users: Object.keys(byUser).map(function (k) { return byUser[k]; }),
       byOwner: byOwner, total: total, orphan: orphan, assigns: as.list, userAssign: userAssign, groups: groups, unattached: as.unattached,
-      checks: checks, mode: rad.mode, partial: rad.partial || as.partial };
+      checks: checks, monthly: monthly, monthlyError: monthlyError, mode: rad.mode, partial: rad.partial || as.partial };
   }
 
   /* man_days est arrondi à 2 décimales par ligne quotidienne : l'écart avec heures / 8 peut atteindre 0,005 JH par ligne. */
   function nativeJhGap(m) { return Math.abs(m.jh - m.h / HPD) > 0.005 * m.n + TOL; }
 
-  var API = { nativeJhGap: nativeJhGap, HPD: HPD, buildScope: buildScope, normAssign: normAssign, fromSums: fromSums, loadAssignments: loadAssignments, loadRad: loadRad,
+  var API = { loadMonthly: loadMonthly, overloads: overloads, nativeJhGap: nativeJhGap, HPD: HPD, buildScope: buildScope, normAssign: normAssign, fromSums: fromSums, loadAssignments: loadAssignments, loadRad: loadRad,
     analyze: analyze, VER: VER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   if (typeof document === 'undefined') return;
@@ -275,6 +339,15 @@
     if (res.unattached.length) warn.push(res.unattached.length + ' assignation(s) rattachée(s) au projet sans tâche du périmètre : ' + res.unattached.map(function (a) { return a.number; }).join(', ') + '.');
     if (res.groups.length) warn.push(res.groups.length + ' assignation(s) de groupe (' + res.groups.map(function (a) { return a.number + ' ' + a.group; }).join(', ') + ') : non additionnées, l\'allocation d\'un groupe est le cumul de ses membres.');
     if (res.orphan.n) warn.push(res.orphan.n + ' ligne(s) dont la tâche n\'est pas dans la hiérarchie chargée (' + fm(res.orphan.h) + ' h) : exclues.');
+    var ov = overloads(res.monthly);
+    if (ov.length) {
+      var who = {}; ov.forEach(function (o) { (who[o.user] = who[o.user] || []).push(o); });
+      warn.push('Surallocation (charge tous projets > capacité, sur des mois où la personne est allouée à ce projet) : ' + Object.keys(who).map(function (u) {
+        return nm(u) + ' (' + who[u].slice(0, 4).map(function (o) { return monthLabel(o.month) + ' ' + Math.round(o.rate * 100) + ' %'; }).join(', ') + (who[u].length > 4 ? ', …' : '') + ')';
+      }).join(' ; ') + '.');
+    }
+    if (res.monthlyError) warn.push('Vue mensuelle indisponible : ' + res.monthlyError + '.');
+    else if (res.monthly && res.monthly.globError) warn.push('Charge globale (agrégats mensuels de la personne) illisible : ' + res.monthly.globError + '.');
     var ag = res.checks.agg;
     if (nativeJhGap(t)) warn.push('Jours-homme natifs (man_days) : ' + fm(t.jh) + ' JH contre ' + fm(t.h / HPD) + ' JH (heures / 8), écart supérieur à l\'arrondi par ligne : calendrier de la ressource différent de 8 h par jour ? Les JH affichés restent heures / 8.');
     if (ag) {
@@ -359,11 +432,69 @@
         return h('tr', null, r.cells.map(function (c, i) { return h('td', { cls: i > 2 ? 'n' : '', text: typeof c === 'number' ? fm(c) : c }); }));
       }))
     ]));
+    renderMonths(body, res, unit, U, nm, rerender);
     body.appendChild(h('p', { cls: 'snr-sm', text: 'Ressources ' + VER + ' · mode : ' + res.mode + ' · ' + new Date(res.ts).toLocaleString('fr-FR') + ' · lecture seule. Charge totale de la personne sur tous ses projets : voir l\'outil « Utilisateur ».' }));
 
     function csvRows() {
       return [['Projet', 'Ressource', 'Assigné', 'Alloué (' + U + ')', 'Réel (' + U + ')', 'Coût alloué', 'Coût réel']].concat(rowsOut);
     }
+  }
+  function monthLabel(m) { return m.slice(5, 7) + '/' + m.slice(2, 4); }
+  function getView() { try { return localStorage.getItem('snfus.res.view') === 'occ' ? 'occ' : 'proj'; } catch (e) { return 'proj'; } }
+  function setView(v) { try { localStorage.setItem('snfus.res.view', v); } catch (e) { /* stockage indisponible */ } }
+  function renderMonths(body, res, unit, U, nm, rerender) {
+    var mo = res.monthly;
+    body.appendChild(h('h3', { text: 'Par mois' }));
+    if (!mo || !mo.months.length) { body.appendChild(h('p', { cls: 'snr-sm', text: res.monthlyError ? 'Indisponible.' : 'Aucune donnée mensuelle pour ce périmètre.' })); return; }
+    var view = getView(), k = unit === 'jh' ? 1 / HPD : 1;
+    var users = res.users.map(function (u) { return u.id; }).sort(function (a, b) { return nm(a).localeCompare(nm(b), 'fr'); });
+    function projCell(u, m) { var x = mo.proj[u] && mo.proj[u][m]; return x ? x : { h: 0, ah: 0 }; }
+    function rate(u, m) { var g = mo.glob && mo.glob[u] && mo.glob[u][m]; return g && g.cap > 0 ? g.alloc / g.cap : null; }
+    function monthRows() {
+      var out = [['Ressource', 'Mois', 'Projet alloué (h)', 'Projet réel (h)', 'Charge totale (h)', 'Capacité (h)', 'Taux']];
+      users.forEach(function (u) {
+        mo.months.forEach(function (m) {
+          var p = projCell(u, m), g = mo.glob && mo.glob[u] && mo.glob[u][m], r = rate(u, m);
+          out.push([nm(u), m, p.h, p.ah, g ? g.alloc : '', g ? g.cap : '', r == null ? '' : Math.round(r * 1000) / 10 + ' %']);
+        });
+      });
+      return out;
+    }
+    body.appendChild(h('div', { cls: 'snr-tools' }, [
+      h('span', { text: 'Vue :' }),
+      h('button', { cls: 'snr-btn' + (view === 'proj' ? ' on' : ''), text: 'Part du projet (alloué / réel)', onclick: function () { setView('proj'); rerender(); } }),
+      h('button', { cls: 'snr-btn' + (view === 'occ' ? ' on' : ''), text: 'Occupation globale (tous projets)', onclick: function () { setView('occ'); rerender(); } }),
+      h('button', { cls: 'snr-btn', text: 'Exporter les mois (CSV)', onclick: function () { download('ressources-mois-' + res.scope.rootNumber + '.csv', csv(monthRows())); } })
+    ]));
+    var head = ['Ressource'].concat(mo.months.map(monthLabel)).concat([view === 'occ' ? 'Pic' : 'Total']);
+    var rows = [];
+    users.forEach(function (u) {
+      var cells = [], tot = { h: 0, ah: 0 }, peak = null;
+      mo.months.forEach(function (m) {
+        var p = projCell(u, m); tot.h += p.h; tot.ah += p.ah;
+        if (view === 'proj') cells.push({ t: p.h || p.ah ? fm(p.h * k) + ' / ' + fm(p.ah * k) : '' });
+        else {
+          var r = rate(u, m), g = mo.glob && mo.glob[u] && mo.glob[u][m];
+          if (r != null) peak = peak == null ? r : Math.max(peak, r);
+          cells.push({ t: r == null ? (mo.glob ? '—' : '') : Math.round(r * 100) + ' %', cls: r == null ? '' : (r > 1 + TOL / 100 ? 'snr-over' : r > 0.85 ? 'snr-hi' : ''),
+            title: g ? 'Projet : ' + fm(p.h) + ' h · Charge totale : ' + fm(g.alloc) + ' h · Capacité : ' + fm(g.cap) + ' h' : '' });
+        }
+      });
+      cells.push(view === 'proj' ? { t: fm(tot.h * k) + ' / ' + fm(tot.ah * k) } : { t: peak == null ? '—' : Math.round(peak * 100) + ' %', cls: peak != null && peak > 1 + TOL / 100 ? 'snr-over' : '' });
+      rows.push({ name: nm(u), cells: cells });
+    });
+    if (view === 'proj') {
+      var sums = mo.months.map(function (m) { var t = { h: 0, ah: 0 }; users.forEach(function (u) { var p = projCell(u, m); t.h += p.h; t.ah += p.ah; }); return t; });
+      var all = sums.reduce(function (a, t) { return { h: a.h + t.h, ah: a.ah + t.ah }; }, { h: 0, ah: 0 });
+      rows.push({ name: 'Total', tot: true, cells: sums.map(function (t) { return { t: fm(t.h * k) + ' / ' + fm(t.ah * k) }; }).concat([{ t: fm(all.h * k) + ' / ' + fm(all.ah * k) }]) });
+    }
+    var tb = h('tbody', null, rows.map(function (r) {
+      return h('tr', r.tot ? { cls: 'snr-p' } : null, [h('td', { text: r.name })].concat(r.cells.map(function (c) { return h('td', { cls: 'n ' + (c.cls || ''), text: c.t, title: c.title || '' }); })));
+    }));
+    body.appendChild(h('div', { cls: 'snr-scroll' }, [h('table', { cls: 'snr-t' }, [h('thead', null, [h('tr', null, head.map(function (x) { return h('th', { text: x }); }))]), tb])]));
+    body.appendChild(h('p', { cls: 'snr-sm', text: view === 'proj'
+      ? 'Cellule = alloué / réel du projet, en ' + U + ' (source : ' + mo.source + ').'
+      : 'Taux = (alloué tous projets + hors projet) / capacité du mois, agrégats mensuels de la personne ; rouge au-dessus de 100 %, orange au-dessus de 85 % ; survol = détail en heures. Sans capacité : « — ».' }));
   }
   function toggleRows(tb, g, tr) {
     var open = tr.querySelector('.snr-tg').textContent === '▾';
@@ -389,7 +520,7 @@
     '#' + ID + ' .snr-sm{font-size:11px;color:#4B5563;margin:4px 0}' +
     '#' + ID + ' .snr-t{border-collapse:collapse;width:100%;margin-top:4px}#' + ID + ' .snr-t th,#' + ID + ' .snr-t td{border-bottom:1px solid #E5E7EB;padding:3px 8px;text-align:left;font-size:12px;white-space:pre}' +
     '#' + ID + ' .snr-t th{background:#F9FAFB;position:sticky;top:44px}#' + ID + ' .snr-t td.n{text-align:right;font-variant-numeric:tabular-nums}' +
-    '#' + ID + ' tr.snr-p td{font-weight:700;background:#F9FAFB}#' + ID + ' .snr-tg{cursor:pointer;display:inline-block;width:12px}#' + ID + ' a{color:#4338CA}';
+    '#' + ID + ' tr.snr-p td{font-weight:700;background:#F9FAFB}#' + ID + ' .snr-tg{cursor:pointer;display:inline-block;width:12px}#' + ID + ' a{color:#4338CA}#' + ID + ' .snr-scroll{overflow-x:auto}#' + ID + ' td.snr-over{background:#FEE2E2;color:#B91C1C;font-weight:700}#' + ID + ' td.snr-hi{background:#FEF3C7}';
 
   if (!document.getElementById(CSSID)) document.head.appendChild(h('style', { id: CSSID, text: CSS }));
   var statusEl = h('span', { cls: 'snr-sm', text: '' });
