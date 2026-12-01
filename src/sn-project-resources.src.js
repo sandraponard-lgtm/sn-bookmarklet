@@ -11,7 +11,7 @@
  *  - seules les assignations de type `user` sont additionnées : l'allocation d'un groupe est le cumul de ses enfants. */
 (function () {
   'use strict';
-  var VER = 'v2026-12-01.3';
+  var VER = 'v2026-12-01.4';
   var PAGE = 500, MAXPAGES = 40, CHUNK = 150, TOL = 0.01, HPD = 8;
   var ID = 'snfus-res-overlay', CSSID = 'snfus-res-style';
   var SUMF = ['hours', 'actual_hours', 'man_days', 'actual_man_days', 'allocated_cost', 'actual_cost'];
@@ -93,26 +93,26 @@
   /* Allocations quotidiennes agrégées par (tâche, utilisateur) : agrégation serveur, repli ligne à ligne si elle échoue. */
   async function loadRad(io, sc, force) {
     var entries = {}, mode = 'agrégation serveur', partial = false;
-    function put(task, user, e) { var k = task + '|' + user; entries[k] = entries[k] ? addTo(entries[k], e) : addTo(zero(), e); entries[k].task = task; entries[k].user = user; }
+    function put(task, user, alloc, e) { var k = task + '|' + user + '|' + alloc; entries[k] = entries[k] ? addTo(entries[k], e) : addTo(zero(), e); entries[k].task = task; entries[k].user = user; entries[k].alloc = alloc; }
     try {
       if (force === 'rows') throw new Error('repli forcé');
       for (var c of chunks(sc.ids, CHUNK)) {
         var res = await io.stats('/api/now/stats/resource_allocation_daily?sysparm_query=' + enc('taskIN' + c.join(',') + RADQ) +
-          '&sysparm_count=true&sysparm_sum_fields=' + SUMF.join(',') + '&sysparm_group_by=task,user');
+          '&sysparm_count=true&sysparm_sum_fields=' + SUMF.join(',') + '&sysparm_group_by=task,user,allocation');
         if (!Array.isArray(res)) throw new Error('réponse stats inattendue');
         res.forEach(function (g) {
           var f = {}; (g.groupby_fields || []).forEach(function (x) { f[x.field] = x.value; });
-          put(String(f.task || ''), String(f.user || ''), fromSums(g.stats && g.stats.count, g.stats && g.stats.sum));
+          put(String(f.task || ''), String(f.user || ''), String(f.allocation || ''), fromSums(g.stats && g.stats.count, g.stats && g.stats.sum));
         });
       }
     } catch (e) {
       entries = {}; mode = 'lecture ligne à ligne'; partial = false;
       for (var c2 of chunks(sc.ids, CHUNK)) {
         var r = await io.rows('/api/now/table/resource_allocation_daily?sysparm_query=' + enc('taskIN' + c2.join(',') + RADQ + '^ORDERBYsys_id') +
-          '&sysparm_fields=task,user,' + SUMF.join(',') + '&sysparm_display_value=all');
+          '&sysparm_fields=task,user,allocation,' + SUMF.join(',') + '&sysparm_display_value=all');
         partial = partial || r.partial;
         r.rows.forEach(function (x) {
-          put(String(val(x.task)), String(val(x.user)), { n: 1, h: num(val(x.hours)), ah: num(val(x.actual_hours)), jh: num(val(x.man_days)),
+          put(String(val(x.task)), String(val(x.user)), String(val(x.allocation)), { n: 1, h: num(val(x.hours)), ah: num(val(x.actual_hours)), jh: num(val(x.man_days)),
             ajh: num(val(x.actual_man_days)), c: num(val(x.allocated_cost)), ac: num(val(x.actual_cost)) });
         });
       }
@@ -130,6 +130,45 @@
       } catch (e) { /* noms illisibles : on affichera les identifiants */ }
     }
     return names;
+  }
+
+  /* Allocation (resource_allocation) -> assignation (RA) : permet de détailler une ressource qui a plusieurs RA. */
+  async function loadAllocMap(io, ids) {
+    var map = {};
+    ids = ids.filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    for (var c of chunks(ids, CHUNK)) {
+      try {
+        var r = await io.rows('/api/now/table/resource_allocation?sysparm_query=' + enc('sys_idIN' + c.join(',') + '^ORDERBYsys_id') + '&sysparm_fields=sys_id,resource_assignment');
+        r.rows.forEach(function (x) { map[String(val(x.sys_id))] = String(val(x.resource_assignment)); });
+      } catch (e) { return map; }
+    }
+    return map;
+  }
+
+  /* Diagnostic d'un écart allocations / agrégats : où sont les heures, par type d'assignation et par rattachement des agrégats. */
+  async function loadGapDiag(io, sc, assigns) {
+    var out = { radByType: {}, aggBy: { racine: { alloc: 0, act: 0 }, sousProjet: { alloc: 0, act: 0 }, tache: { alloc: 0, act: 0 } }, multiRA: 0, error: '' };
+    try {
+      for (var c of chunks(sc.ids, CHUNK)) {
+        var a = await io.stats('/api/now/stats/resource_allocation_daily?sysparm_query=' + enc('taskIN' + c.join(',')) +
+          '&sysparm_count=true&sysparm_sum_fields=hours,actual_hours&sysparm_group_by=allocation.resource_assignment.assignment_type');
+        (Array.isArray(a) ? a : []).forEach(function (g) {
+          var f = gf(g), t = String(f['allocation.resource_assignment.assignment_type'] || '') || 'sans_assignation';
+          var o = out.radByType[t] = out.radByType[t] || { n: 0, h: 0, ah: 0 };
+          o.n += parseInt(g.stats && g.stats.count || '0', 10) || 0; o.h += sumH(g); o.ah += num(g.stats && g.stats.sum && g.stats.sum.actual_hours);
+        });
+        var b = await io.stats('/api/now/stats/resource_aggregate_monthly?sysparm_query=' + enc('taskIN' + c.join(',') + '^categoryINproject_allocated,project_actual') +
+          '&sysparm_sum_fields=hours&sysparm_group_by=task,category');
+        (Array.isArray(b) ? b : []).forEach(function (g) {
+          var f = gf(g), t = String(f.task), k = t === sc.root ? 'racine' : (sc.subs.indexOf(t) >= 0 ? 'sousProjet' : 'tache');
+          out.aggBy[k][f.category === 'project_actual' ? 'act' : 'alloc'] += sumH(g);
+        });
+      }
+    } catch (e) { out.error = e && e.message ? e.message : String(e); }
+    var seen = {};
+    assigns.forEach(function (x) { if (x.type === 'user') { var k = x.user + '|' + x.task; seen[k] = (seen[k] || 0) + 1; } });
+    out.multiRA = Object.keys(seen).filter(function (k) { return seen[k] > 1; }).length;
+    return out;
   }
 
   /* Contrôles de couverture : uniquement quand la racine est la tête de la hiérarchie (top_task = racine pour tout le périmètre). */
@@ -157,18 +196,25 @@
   function mkey(v) { return String(v || '').slice(0, 7); }
   function gf(g) { var f = {}; (g.groupby_fields || []).forEach(function (x) { f[x.field] = x.value; }); return f; }
   function sumH(g) { return num(g.stats && g.stats.sum && g.stats.sum.hours); }
-  async function loadMonthly(io, sc, users) {
+  async function loadMonthly(io, sc, users, radTotal) {
     var inSet = {}; users.forEach(function (u) { inSet[u] = true; });
     var proj = {}, source, partial = false;
     function pput(u, m, k, v) { if (!inSet[u] || !m) return; var o = ((proj[u] = proj[u] || {})[m] = proj[u][m] || { h: 0, ah: 0 }); o[k] += v; }
-    if (!sc.hasAnc) {
+    var useRows = sc.hasAnc, reason = '';
+    if (!useRows) {
       source = 'agrégats mensuels du projet';
       var res = await io.stats('/api/now/stats/resource_aggregate_monthly?sysparm_query=' + enc('task=' + sc.root + '^categoryINproject_allocated,project_actual') +
         '&sysparm_sum_fields=hours&sysparm_group_by=user,month_starts_on,category');
       if (!Array.isArray(res)) throw new Error('réponse stats inattendue');
       res.forEach(function (g) { var f = gf(g); pput(String(f.user), mkey(f.month_starts_on), f.category === 'project_actual' ? 'ah' : 'h', sumH(g)); });
-    } else {
-      source = 'allocations quotidiennes';
+      if (radTotal) {                                     /* agrégats rattachés ailleurs qu'à la racine, ou en retard : on ne s'y fie pas */
+        var sumAgg = 0;
+        Object.keys(proj).forEach(function (u) { Object.keys(proj[u]).forEach(function (m) { sumAgg += proj[u][m].h; }); });
+        if (Math.abs(sumAgg - radTotal.h) > TOL) { useRows = true; proj = {}; reason = 'agrégats du projet racine non concordants (' + sumAgg.toFixed(2) + ' h contre ' + radTotal.h.toFixed(2) + ' h)'; }
+      }
+    }
+    if (useRows) {
+      source = 'allocations quotidiennes' + (reason ? ' — ' + reason : '');
       for (var c of chunks(sc.ids, CHUNK)) {
         var r = await io.rows('/api/now/table/resource_allocation_daily?sysparm_query=' + enc('taskIN' + c.join(',') + RADQ + '^ORDERBYsys_id') +
           '&sysparm_fields=user,date,hours,actual_hours&sysparm_display_value=all');
@@ -219,6 +265,9 @@
     io.status('Allocations quotidiennes…');
     var rad = await loadRad(io, sc, opts && opts.force);
     var userIds = rad.list.map(function (e) { return e.user; }).concat(as.list.map(function (a) { return a.user; }));
+    io.status('Détail des assignations…');
+    var amap = await loadAllocMap(io, rad.list.map(function (e) { return e.alloc; }));
+    rad.list.forEach(function (e) { e.ra = amap[e.alloc] || ''; });
     io.status('Noms des ressources…');
     var names = await loadNames(io, userIds);
     as.list.forEach(function (a) { if (a.user && !names[a.user] && a.userName) names[a.user] = a.userName; });
@@ -227,8 +276,11 @@
     rad.list.forEach(function (e) {
       var owner = sc.ownerOf[e.task];
       if (!owner) { addTo(orphan, e); return; }
-      var u = byUser[e.user] = byUser[e.user] || { id: e.user, owners: {}, total: zero() };
+      var u = byUser[e.user] = byUser[e.user] || { id: e.user, owners: {}, ras: {}, raOwners: {}, total: zero() };
       u.owners[owner] = addTo(u.owners[owner] || zero(), e);
+      u.ras[e.ra] = addTo(u.ras[e.ra] || zero(), e);
+      var ro = u.raOwners[owner] = u.raOwners[owner] || {};
+      ro[e.ra] = addTo(ro[e.ra] || zero(), e);
       addTo(u.total, e);
       byOwner[owner] = addTo(byOwner[owner] || zero(), e);
       addTo(total, e);
@@ -240,25 +292,29 @@
     });
     io.status('Contrôles…');
     var checks = await loadChecks(io, sc, total);
+    var gapDiag = null, agc = checks.agg;
+    if (agc && (Math.abs(agc.radAlloc - agc.alloc) > TOL || Math.abs(agc.radActual - agc.actual) > TOL)) { io.status('Diagnostic de l\'écart…'); gapDiag = await loadGapDiag(io, sc, as.list); }
     io.status('Vue mensuelle…');
     var monthly = null, monthlyError = '';
-    try { monthly = await loadMonthly(io, sc, Object.keys(byUser)); } catch (e) { monthlyError = e && e.message ? e.message : String(e); }
+    try { monthly = await loadMonthly(io, sc, Object.keys(byUser), total); } catch (e) { monthlyError = e && e.message ? e.message : String(e); }
     return { ver: VER, ts: new Date().toISOString(), scope: sc, names: names, users: Object.keys(byUser).map(function (k) { return byUser[k]; }),
       byOwner: byOwner, total: total, orphan: orphan, assigns: as.list, userAssign: userAssign, groups: groups, unattached: as.unattached,
-      checks: checks, monthly: monthly, monthlyError: monthlyError, mode: rad.mode, partial: rad.partial || as.partial };
+      checks: checks, gapDiag: gapDiag, assignById: (function () { var m = {}; as.list.forEach(function (a) { m[a.id] = a; }); return m; })(), monthly: monthly, monthlyError: monthlyError, mode: rad.mode, partial: rad.partial || as.partial };
   }
 
   /* man_days est arrondi à 2 décimales par ligne quotidienne : l'écart avec heures / 8 peut atteindre 0,005 JH par ligne. */
   function nativeJhGap(m) { return Math.abs(m.jh - m.h / HPD) > 0.005 * m.n + TOL; }
 
-  var API = { loadMonthly: loadMonthly, overloads: overloads, nativeJhGap: nativeJhGap, HPD: HPD, buildScope: buildScope, normAssign: normAssign, fromSums: fromSums, loadAssignments: loadAssignments, loadRad: loadRad,
+  var API = { loadAllocMap: loadAllocMap, loadGapDiag: loadGapDiag, loadMonthly: loadMonthly, overloads: overloads, nativeJhGap: nativeJhGap, HPD: HPD, buildScope: buildScope, normAssign: normAssign, fromSums: fromSums, loadAssignments: loadAssignments, loadRad: loadRad,
     analyze: analyze, VER: VER };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   if (typeof document === 'undefined') return;
 
   /* ====================== Interface ====================== */
+  var tabEl = document.getElementById('snfus-tab-ordy'), emb = !!tabEl && typeof window.snfusSetTab === 'function';
   var old = document.getElementById(ID);
-  if (old) { old._close && old._close(); return; }
+  if (old && !emb) { old._close && old._close(); return; }
+  if (old) old.remove();
 
   var NF = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function fm(n) { return n == null ? '—' : NF.format(n); }
@@ -352,10 +408,12 @@
     if (nativeJhGap(t)) warn.push('Jours-homme natifs (man_days) : ' + fm(t.jh) + ' JH contre ' + fm(t.h / HPD) + ' JH (heures / 8), écart supérieur à l\'arrondi par ligne : calendrier de la ressource différent de 8 h par jour ? Les JH affichés restent heures / 8.');
     if (ag) {
       var d1 = ag.radAlloc - ag.alloc, d2 = ag.radActual - ag.actual;
-      if (Math.abs(d1) > TOL || Math.abs(d2) > TOL) warn.push('Écart avec les agrégats mensuels (projet racine) : alloué ' + fm(ag.radAlloc) + ' h vs ' + fm(ag.alloc) + ' h, réel ' + fm(ag.radActual) + ' h vs ' + fm(ag.actual) + ' h (jobs d\'agrégation en retard ?).');
+      if (Math.abs(d1) > TOL || Math.abs(d2) > TOL) warn.push('Écart entre les allocations quotidiennes et les agrégats mensuels rattachés au projet racine : alloué ' + fm(ag.radAlloc) + ' h (allocations) contre ' + fm(ag.alloc) + ' h (agrégats), réel ' + fm(ag.radActual) + ' h contre ' + fm(ag.actual) + ' h. Détail dans le diagnostic ci-dessous.');
     }
     if (warn.length) body.appendChild(h('div', { cls: 'snr-band warn' }, [h('b', { text: 'Points d\'attention' })].concat(warn.map(function (w) { return h('div', { text: '⚠ ' + w }); }))));
     else body.appendChild(h('div', { cls: 'snr-band ok' }, [h('b', { text: 'Aucun point d\'attention' }), h('div', { cls: 'snr-sm', text: ag ? 'Concorde avec les agrégats mensuels du projet racine (' + fm(ag.alloc) + ' h alloué, ' + fm(ag.actual) + ' h réel).' : 'Contrôle des agrégats non applicable (projet ouvert non racine, ou agrégats illisibles).' })]));
+
+    if (res.gapDiag) body.appendChild(renderGap(res));
 
     /* Barre d'outils */
     body.appendChild(h('div', { cls: 'snr-tools' }, [
@@ -371,6 +429,14 @@
     function efforts(uid, owner) {
       var l = (res.userAssign[uid] || []).filter(function (a) { return !owner || sc.ownerOf[a.task] === owner; });
       return l.length ? l.map(function (a) { return a.effort + ' ' + a.etype; }).join(' + ') : '—';
+    }
+    function raName(rk) { var a = res.assignById[rk]; return a ? a.number : '(sans RA)'; }
+    function raEffort(rk) { var a = res.assignById[rk]; return a ? a.effort + ' ' + a.etype : '—'; }
+    function raRow(rk, m, g, pad) {
+      var a = res.assignById[rk], tr = h('tr', { cls: 'snr-ra', 'data-g': g });
+      tr.appendChild(h('td', { style: 'padding-left:' + pad + 'px' }, [a ? h('a', { href: '/sn_plng_att_core_resource_assignment.do?sys_id=' + rk, target: '_blank', rel: 'noopener', text: a.number }) : document.createTextNode('(sans RA)')]));
+      [raEffort(rk), fm(vh(m)), fm(va(m)), m.h ? fm(m.ah / m.h * 100) + ' %' : '—', fm(m.c), fm(m.ac), fm(m.h / HPD)].forEach(function (c, k) { tr.appendChild(h('td', { cls: k === 0 ? '' : 'n', text: c })); });
+      return tr;
     }
     var order = [];                                       /* projets en ordre d'arbre : racine, puis sous-projets par profondeur */
     (function walk(p, depth) {
@@ -403,41 +469,69 @@
       tb.appendChild(tr);
       rowsOut.push([lab(o.id), '', '', vh(sum), va(sum), sum.c, sum.ac]);
       own.sort(function (a, b) { return nm(a.id).localeCompare(nm(b.id), 'fr'); }).forEach(function (u) {
-        var um = u.owners[o.id];
+        var um = u.owners[o.id], ras = Object.keys(u.raOwners[o.id] || {}).sort(), multi = ras.length > 1;
         var ur = h('tr', { cls: 'snr-u', 'data-g': 'p' + i });
         ur.appendChild(h('td', { style: 'padding-left:' + (8 + o.depth * 16 + 22) + 'px' }, [
-          link('sn_plng_att_core_resource_assignment', 'user_resource=' + u.id, nm(u.id))
+          link('sn_plng_att_core_resource_assignment', 'user_resource=' + u.id, nm(u.id)), multi ? document.createTextNode(' · ' + ras.length + ' RA') : null
         ]));
-        [efforts(u.id, o.id), fm(vh(um)), fm(va(um)), um.h ? fm(um.ah / um.h * 100) + ' %' : '—', fm(um.c), fm(um.ac), fm(um.h / HPD)].forEach(function (c, k) {
+        [multi ? ras.length + ' RA' : efforts(u.id, o.id), fm(vh(um)), fm(va(um)), um.h ? fm(um.ah / um.h * 100) + ' %' : '—', fm(um.c), fm(um.ac), fm(um.h / HPD)].forEach(function (c, k) {
           ur.appendChild(h('td', { cls: k === 0 ? '' : 'n', text: c }));
         });
         tb.appendChild(ur);
-        rowsOut.push([lab(o.id), nm(u.id), efforts(u.id, o.id), vh(um), va(um), um.c, um.ac]);
+        rowsOut.push([lab(o.id), nm(u.id), multi ? ras.length + ' RA' : efforts(u.id, o.id), vh(um), va(um), um.c, um.ac]);
+        if (multi) ras.forEach(function (rk) {
+          var rm = u.raOwners[o.id][rk];
+          tb.appendChild(raRow(rk, rm, 'p' + i, 8 + o.depth * 16 + 44));
+          rowsOut.push([lab(o.id), nm(u.id) + ' / ' + raName(rk), raEffort(rk), vh(rm), va(rm), rm.c, rm.ac]);
+        });
       });
     });
     var tbl = h('table', { cls: 'snr-t' }, [h('thead', null, [h('tr', null, HEAD.map(function (x) { return h('th', { text: x }); }))]), tb]);
     body.appendChild(h('h3', { text: 'Par projet puis par ressource' }));
     body.appendChild(tbl);
-    body.appendChild(h('p', { cls: 'snr-sm', text: 'La ligne d\'un projet est le cumul de ses ressources et de celles de ses sous-projets ; les ressources affichées dessous sont celles de ses propres tâches.' }));
+    body.appendChild(h('p', { cls: 'snr-sm', text: 'La ligne d\'un projet est le cumul de ses ressources et de celles de ses sous-projets ; les ressources affichées dessous sont celles de ses propres tâches. Une ressource qui a plusieurs RA affiche son total, puis une ligne par RA.' }));
 
-    /* Tableau par ressource (toute la hiérarchie) */
-    var rb = res.users.slice().sort(function (a, b) { return b.total.h - a.total.h; }).map(function (u) {
-      var owners = Object.keys(u.owners).map(lab).join(', ');
-      return { cells: [nm(u.id), owners, efforts(u.id), vh(u.total), va(u.total), u.total.h ? fm(u.total.ah / u.total.h * 100) + ' %' : '—', u.total.c, u.total.ac] };
+    /* Tableau par ressource : total sur tout le périmètre, puis une ligne par RA si la personne en a plusieurs */
+    body.appendChild(h('h3', { text: 'Par ressource (total sur tout le projet)' }));
+    var tb2 = h('tbody');
+    res.users.slice().sort(function (a, b) { return b.total.h - a.total.h; }).forEach(function (u) {
+      var ras = Object.keys(u.ras).sort(), multi = ras.length > 1, t2 = u.total;
+      var tr2 = h('tr', { cls: 'snr-u2' });
+      [nm(u.id) + (multi ? ' · ' + ras.length + ' RA' : ''), Object.keys(u.owners).map(lab).join(', '), multi ? ras.length + ' RA' : efforts(u.id), fm(vh(t2)), fm(va(t2)), t2.h ? fm(t2.ah / t2.h * 100) + ' %' : '—', fm(t2.c), fm(t2.ac)].forEach(function (c, k) {
+        tr2.appendChild(h('td', { cls: k > 2 ? 'n' : '', text: c }));
+      });
+      tb2.appendChild(tr2);
+      if (multi) ras.forEach(function (rk) {
+        var rm = u.ras[rk], a = res.assignById[rk], r2 = h('tr', { cls: 'snr-ra' });
+        r2.appendChild(h('td', { style: 'padding-left:24px' }, [a ? h('a', { href: '/sn_plng_att_core_resource_assignment.do?sys_id=' + rk, target: '_blank', rel: 'noopener', text: a.number }) : document.createTextNode('(sans RA)')]));
+        ['', raEffort(rk), fm(vh(rm)), fm(va(rm)), rm.h ? fm(rm.ah / rm.h * 100) + ' %' : '—', fm(rm.c), fm(rm.ac)].forEach(function (c, k) { r2.appendChild(h('td', { cls: k > 1 ? 'n' : '', text: c })); });
+        tb2.appendChild(r2);
+      });
     });
-    body.appendChild(h('h3', { text: 'Par ressource (tout le périmètre)' }));
     body.appendChild(h('table', { cls: 'snr-t' }, [
       h('thead', null, [h('tr', null, ['Ressource', 'Projets', 'Assigné', 'Alloué (' + U + ')', 'Réel (' + U + ')', 'Réel / alloué', 'Coût alloué', 'Coût réel'].map(function (x) { return h('th', { text: x }); }))]),
-      h('tbody', null, rb.map(function (r) {
-        return h('tr', null, r.cells.map(function (c, i) { return h('td', { cls: i > 2 ? 'n' : '', text: typeof c === 'number' ? fm(c) : c }); }));
-      }))
+      tb2
     ]));
+    body.appendChild(h('p', { cls: 'snr-sm', text: 'Une ligne par personne, tous sous-projets confondus ; ses RA sont détaillées dessous quand elle en a plusieurs.' }));
     renderMonths(body, res, unit, U, nm, rerender);
     body.appendChild(h('p', { cls: 'snr-sm', text: 'Ressources ' + VER + ' · mode : ' + res.mode + ' · ' + new Date(res.ts).toLocaleString('fr-FR') + ' · lecture seule. Charge totale de la personne sur tous ses projets : voir l\'outil « Utilisateur ».' }));
 
     function csvRows() {
       return [['Projet', 'Ressource', 'Assigné', 'Alloué (' + U + ')', 'Réel (' + U + ')', 'Coût alloué', 'Coût réel']].concat(rowsOut);
     }
+  }
+  function renderGap(res) {
+    var g = res.gapDiag, lines = [], T = { user: 'utilisateur', group: 'groupe', sans_assignation: 'sans assignation' };
+    var ty = Object.keys(g.radByType).map(function (k) { var o = g.radByType[k]; return (T[k] || k) + ' ' + fm(o.h) + ' h alloué / ' + fm(o.ah) + ' h réel (' + o.n + ' lignes)'; });
+    lines.push('Allocations quotidiennes du périmètre, par type d\'assignation : ' + (ty.length ? ty.join(' ; ') : 'illisible') + '. Seul le type « utilisateur » est compté dans les totaux.');
+    var a = g.aggBy, tot = { alloc: a.racine.alloc + a.sousProjet.alloc + a.tache.alloc, act: a.racine.act + a.sousProjet.act + a.tache.act };
+    lines.push('Agrégats mensuels du périmètre, par rattachement (alloué / réel) : racine ' + fm(a.racine.alloc) + ' / ' + fm(a.racine.act) + ' h ; sous-projets ' + fm(a.sousProjet.alloc) + ' / ' + fm(a.sousProjet.act) + ' h ; tâches ' + fm(a.tache.alloc) + ' / ' + fm(a.tache.act) + ' h. Le contrôle ne compare que ceux rattachés à la racine.');
+    lines.push(Math.abs(res.total.h - tot.alloc) <= TOL
+      ? 'En additionnant tous les rattachements, l\'alloué des agrégats (' + fm(tot.alloc) + ' h) concorde avec les allocations : l\'écart vient du rattachement des agrégats, pas des allocations.'
+      : 'Même en additionnant tous les rattachements, les agrégats (' + fm(tot.alloc) + ' h alloué, ' + fm(tot.act) + ' h réel) ne concordent pas avec les allocations (' + fm(res.total.h) + ' h, ' + fm(res.total.ah) + ' h) : à chercher du côté des assignations (types, doublons) ou des agrégats eux-mêmes.');
+    if (g.multiRA) lines.push(g.multiRA + ' couple(s) personne × tâche ont plusieurs RA : leurs heures s\'additionnent côté allocations.');
+    if (g.error) lines.push('Lecture incomplète : ' + g.error);
+    return h('div', { cls: 'snr-band warn' }, [h('b', { text: 'Diagnostic de l\'écart' })].concat(lines.map(function (l) { return h('div', { cls: 'snr-sm', text: l }); })));
   }
   function monthLabel(m) { return m.slice(5, 7) + '/' + m.slice(2, 4); }
   function getView() { try { return localStorage.getItem('snfus.res.view') === 'occ' ? 'occ' : 'proj'; } catch (e) { return 'proj'; } }
@@ -499,7 +593,7 @@
   function toggleRows(tb, g, tr) {
     var open = tr.querySelector('.snr-tg').textContent === '▾';
     tr.querySelector('.snr-tg').textContent = open ? '▸' : '▾';
-    Array.prototype.forEach.call(tb.querySelectorAll('tr.snr-u[data-g="' + g + '"]'), function (r) { r.style.display = open ? 'none' : ''; });
+    Array.prototype.forEach.call(tb.querySelectorAll('tr[data-g="' + g + '"]'), function (r) { r.style.display = open ? 'none' : ''; });
   }
   function toggleAll(body, open) {
     Array.prototype.forEach.call(body.querySelectorAll('tr.snr-p'), function (tr) {
@@ -520,7 +614,8 @@
     '#' + ID + ' .snr-sm{font-size:11px;color:#4B5563;margin:4px 0}' +
     '#' + ID + ' .snr-t{border-collapse:collapse;width:100%;margin-top:4px}#' + ID + ' .snr-t th,#' + ID + ' .snr-t td{border-bottom:1px solid #E5E7EB;padding:3px 8px;text-align:left;font-size:12px;white-space:pre}' +
     '#' + ID + ' .snr-t th{background:#F9FAFB;position:sticky;top:44px}#' + ID + ' .snr-t td.n{text-align:right;font-variant-numeric:tabular-nums}' +
-    '#' + ID + ' tr.snr-p td{font-weight:700;background:#F9FAFB}#' + ID + ' .snr-tg{cursor:pointer;display:inline-block;width:12px}#' + ID + ' a{color:#4338CA}#' + ID + ' .snr-scroll{overflow-x:auto}#' + ID + ' td.snr-over{background:#FEE2E2;color:#B91C1C;font-weight:700}#' + ID + ' td.snr-hi{background:#FEF3C7}';
+    '#' + ID + ' tr.snr-p td{font-weight:700;background:#F9FAFB}#' + ID + ' .snr-tg{cursor:pointer;display:inline-block;width:12px}#' + ID + ' a{color:#4338CA}#' + ID + ' .snr-scroll{overflow-x:auto}#' + ID + ' td.snr-over{background:#FEE2E2;color:#B91C1C;font-weight:700}#' + ID + ' td.snr-hi{background:#FEF3C7}#' + ID + ' .snr-scroll .snr-t th{position:static}#' + ID + ' tr.snr-ra td{color:#4B5563;font-size:11px;background:#FCFCFD}' +
+    '#' + ID + '.snr-emb{position:static;inset:auto;z-index:auto;background:transparent;display:block;width:100%;flex:0 0 auto}#' + ID + '.snr-emb .snr-box{margin:0;max-width:none;max-height:none;overflow:visible;border-radius:0;box-shadow:none}';
 
   if (!document.getElementById(CSSID)) document.head.appendChild(h('style', { id: CSSID, text: CSS }));
   var statusEl = h('span', { cls: 'snr-sm', text: '' });
@@ -529,8 +624,10 @@
   function close() { ov.remove(); var s0 = document.getElementById(CSSID); if (s0) s0.remove(); document.removeEventListener('keydown', onKey, true); }
   function onKey(e) { if (e.key === 'Escape') close(); }
   ov._close = close;
-  document.addEventListener('keydown', onKey, true);
-  ov.addEventListener('mousedown', function (e) { if (e.target === ov) close(); });
+  if (!emb) {
+    document.addEventListener('keydown', onKey, true);
+    ov.addEventListener('mousedown', function (e) { if (e.target === ov) close(); });
+  }
 
   var cache = window._snfusResCache || (window._snfusResCache = {});
   async function run(force, mode) {
@@ -558,9 +655,10 @@
     h('div', { cls: 'snr-hd' }, [h('b', { text: 'Ressources du projet ' + VER }), statusEl,
       h('button', { cls: 'snr-btn', text: 'Recalculer', onclick: function () { run(true); } }),
       h('button', { cls: 'snr-btn', text: 'Forcer ligne à ligne', onclick: function () { run(true, 'rows'); } }),
-      h('button', { cls: 'snr-btn', text: 'Fermer', onclick: close })]),
+      emb ? null : h('button', { cls: 'snr-btn', text: 'Fermer', onclick: close })]),
     bodyEl
   ]));
-  document.body.appendChild(ov);
+  if (emb) { window.snfusSetTab('ordy'); tabEl.innerHTML = ''; ov.className = 'snr-emb'; tabEl.appendChild(ov); }
+  else document.body.appendChild(ov);
   run(false);
 })();

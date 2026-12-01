@@ -8,7 +8,7 @@
  * Lecture seule : aucune écriture sur l'instance. */
 (function () {
   'use strict';
-  var VER = 'v2026-12-01.1';
+  var VER = 'v2026-12-01.2';
   var TOL = 0.01;                 /* tolérance d'arrondi, en devise projet */
   var PAGE = 500, MAXPAGES = 40, CHUNK = 150;
   var PROPS = ['com.snc.project.rollup.cost', 'glide.cost_mgmt.process_task_top_task', 'glide.cost_mgmt.calc_actual_cost'];
@@ -316,8 +316,10 @@
   if (typeof document === 'undefined') return;
 
   /* ====================== Interface ====================== */
+  var tabEl = document.getElementById('snfus-tab-ordy'), emb = !!tabEl && typeof window.snfusSetTab === 'function';
   var old = document.getElementById(ID);
-  if (old) { old._close && old._close(); return; }
+  if (old && !emb) { old._close && old._close(); return; }
+  if (old) old.remove();
 
   var NF = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function fm(n) { return n == null ? '—' : NF.format(n); }
@@ -459,7 +461,8 @@
     '#' + ID + ' .sm{font-size:11px;color:#4B5563;margin:4px 0}#' + ID + ' .sm.warn{color:#B45309}' +
     '#' + ID + ' .snd-t{border-collapse:collapse;width:100%;margin-top:4px}#' + ID + ' .snd-t th,#' + ID + ' .snd-t td{border-bottom:1px solid #E5E7EB;padding:3px 8px;text-align:left;font-size:12px;white-space:pre}' +
     '#' + ID + ' .snd-t th{background:#F9FAFB;position:sticky;top:0}#' + ID + ' .snd-t td.n{text-align:right;font-variant-numeric:tabular-nums}#' + ID + ' .snd-t tr.tot td{font-weight:700;background:#F9FAFB}' +
-    '#' + ID + ' .beta{background:#FEF3C7;color:#92400E;border-radius:4px;padding:1px 6px;font-size:10px;vertical-align:middle}';
+    '#' + ID + ' .beta{background:#FEF3C7;color:#92400E;border-radius:4px;padding:1px 6px;font-size:10px;vertical-align:middle}' +
+    '#' + ID + '.snd-emb{position:static;inset:auto;z-index:auto;background:transparent;display:block;width:100%;flex:0 0 auto}#' + ID + '.snd-emb .snd-box{margin:0;max-width:none;max-height:none;overflow:visible;border-radius:0;box-shadow:none}#' + ID + '.snd-emb .snd-t th{top:44px}';
 
   if (!document.getElementById(CSSID)) { var st0 = h('style', { id: CSSID, text: CSS }); document.head.appendChild(st0); }
   var statusEl = h('span', { cls: 'sm', text: '' });
@@ -468,8 +471,10 @@
   function close() { ov.remove(); var s0 = document.getElementById(CSSID); if (s0) s0.remove(); document.removeEventListener('keydown', onKey, true); }
   function onKey(e) { if (e.key === 'Escape') close(); }
   ov._close = close;
-  document.addEventListener('keydown', onKey, true);
-  ov.addEventListener('mousedown', function (e) { if (e.target === ov) close(); });
+  if (!emb) {
+    document.addEventListener('keydown', onKey, true);
+    ov.addEventListener('mousedown', function (e) { if (e.target === ov) close(); });
+  }
 
   var cache = window._snfusDiagCache || (window._snfusDiagCache = {});
   async function run(force) {
@@ -492,9 +497,10 @@
   ov.appendChild(h('div', { cls: 'snd-box' }, [
     h('div', { cls: 'snd-hd' }, [h('b', { text: 'Diagnostic des coûts ' + VER }), statusEl,
       h('button', { cls: 'btn', text: 'Recalculer', onclick: function () { run(true); } }),
-      h('button', { cls: 'btn', text: 'Fermer', onclick: close })]),
+      emb ? null : h('button', { cls: 'btn', text: 'Fermer', onclick: close })]),
     bodyEl
   ]));
-  document.body.appendChild(ov);
+  if (emb) { window.snfusSetTab('ordy'); tabEl.innerHTML = ''; ov.className = 'snd-emb'; tabEl.appendChild(ov); }
+  else document.body.appendChild(ov);
   run(false);
 })();
