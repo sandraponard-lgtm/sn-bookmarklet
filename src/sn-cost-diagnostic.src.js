@@ -8,7 +8,7 @@
  * Lecture seule : aucune écriture sur l'instance. */
 (function () {
   'use strict';
-  var VER = 'v2026-11-28.1';
+  var VER = 'v2026-12-01.1';
   var TOL = 0.01;                 /* tolérance d'arrondi, en devise projet */
   var PAGE = 500, MAXPAGES = 40, CHUNK = 150;
   var PROPS = ['com.snc.project.rollup.cost', 'glide.cost_mgmt.process_task_top_task', 'glide.cost_mgmt.calc_actual_cost'];
@@ -150,7 +150,6 @@
     if (!props) return 'Propriétés système illisibles avec ce compte (droits) : le verdict repose uniquement sur les chiffres.';
     var r = props['com.snc.project.rollup.cost'], t = props['glide.cost_mgmt.process_task_top_task'], m = [];
     if (r === undefined && t === undefined) return 'Propriétés système absentes ou non visibles pour ce compte : le verdict repose uniquement sur les chiffres.';
-    if (r === 'false' && (mode === 'inclus_copie' || mode === 'inclus_calcul')) m.push('com.snc.project.rollup.cost = false alors que le cumul est observé : propriété peut-être modifiée après la création des données.');
     if (r === 'true' && mode === 'separe') m.push('com.snc.project.rollup.cost = true alors que le parent n\'inclut pas les sous-projets : à investiguer.');
     if (t === 'true' && mode === 'separe') m.push('glide.cost_mgmt.process_task_top_task = true : les copies vers la top task sont attendues.');
     return m.join(' ');

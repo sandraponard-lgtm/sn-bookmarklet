@@ -110,7 +110,14 @@ resource_allocation_daily?sysparm_query=allocation.resource_assignment.top_task=
 - **Reste non vérifié** : le cas parent + sous-projets avec expense lines non copiées (mode `separe` ou `inclus_calcul`, vérifié seulement en simulation) ; sous-projets imbriqués sur plusieurs niveaux ; lecture de `sys_properties` avec le compte de l'instance cliente ; volume sur un gros projet (limite 40 pages × 500, lecture partielle signalée) ; une ligne `task` par période ou une par `expense_type` (observé : une par période et par type, M09 capex et opex séparés).
 - Voir le doc de projet `sn-sous-projets-cout-rollup.md` pour les hypothèses et le plan de vérification sur l'instance.
 
-## Version courante : v2026-11-30.5 (réconciliation : lecture simplifiée)
+## Version courante : v2026-12-01.1 (réconciliation : tri retiré, écart sur 9 colonnes, planifié masquable)
+- Réconciliation : plus de tri au clic sur les en-têtes (`data-nosort` sur la table, garde dans le handler global `snfusSortInit`) ; l'ordre reste celui de l'arbre.
+- Écart A − B : 9 colonnes (EX/RAD alloué/RAD réel séparés projet / tâches, CP, actual_cost_project_currency, work_cost) ; « — » si la colonne ne s'applique pas à la ligne ; défaut work_cost − actual_cost_project_currency.
+- Bouton « Masquer / Afficher le planifié » (classe `snfus-hide-plan`, cellules `data-g=p`) ; choix gardé pour la session.
+- Liens vers l'UI classique : `/<table>.do?sys_id=<id>` en direct (l'ancienne forme `/now/nav/ui/classic/params/target/<table>.do?sys_id=` non encodée ne marchait pas).
+- Diagnostic (v2026-12-01.1) : indice « propriété peut-être modifiée après la création des données » retiré (inexact : `rollup` sur pm_project/planned_task est un indicateur « a des enfants », pas un réglage de coût ; 117/119 projets à false n'ont pas d'enfants, 68/85 à true en ont).
+
+## Version précédente : v2026-11-30.5 (réconciliation : lecture simplifiée)
 - Arbre : le bouton rouge ↗ au survol est remplacé par une icône 🔗 toujours visible avant le numéro (projets et tâches, UI classique).
 - Réconciliation : les projets parents du projet ouvert sont affichés (gris, badge « parent »), exclus des totaux ; en-tête à 3 niveaux (Planifié / Réalisé → table → détail) ; plus de cumul ni de somme pour les champs actual_cost_project_currency / work_cost ; Écart = A − B sur deux colonnes choisies (listes déroulantes, défaut Σ EX − actual_cost_project_currency ; mesures ex, cp, ac, wc, ra, rr portées par data-* sur chaque ligne ; `snfusRecGap()`).
 
